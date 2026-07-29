@@ -1,0 +1,1789 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Muted Card System — a CSS technique</title>
+<meta name="description" content="A CSS technique for card tiles that must stay recognisable underneath text: keep the hue and the shape of the motif, discard the lightness and saturation that fight type. 23 pure-CSS motif families, 47 example tiles, zero dependencies.">
+
+<!--
+  color-scheme is declared so form controls, scrollbars and focus rings follow
+  the viewer's theme. It does NOT reach the tiles — see the THEME note in the
+  stylesheet below, which is the one design decision on this page worth
+  reading before changing anything.
+-->
+<meta name="color-scheme" content="light dark">
+
+<!--
+  Fonts are the only network request this page makes, and the request is
+  optional by design: the fallback stack below is a real fallback, not a
+  placeholder, so the page reads correctly offline and straight off disk.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif&display=swap">
+
+<!--
+  The tile stylesheet. Every `.mc-*` class on this page comes from here and is
+  never overridden below: this page is the thing the library is being
+  demonstrated *on*, so a second source of truth for tile geometry would make
+  the demonstration worthless.
+-->
+<link rel="stylesheet" href="./css/cards.css">
+
+<!--
+  Classic script, no module. The page has to open from file://, where module
+  scripts are blocked by CORS and fetch() cannot read a sibling file. Exposes
+  window.MutedCardSystem — 33 exports, the same surface as `src/index.js`.
+-->
+<script src="./dist/cards.global.js"></script>
+
+<style>
+/* ==========================================================================
+   PAGE CHROME ONLY.
+
+   Nothing in this block styles a tile. A tile is `css/cards.css` plus the
+   `--mc-*` custom properties `cardCssVars()` returns. The rules here dress the
+   page around the tiles, and the two diagram constructs (the layer anatomy and
+   the motif swatches) which are explanations of the system rather than
+   instances of it.
+   ========================================================================== */
+
+:root {
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --bg: oklch(0.976 0.006 258);
+  --ink: oklch(0.21 0.02 258);
+  --muted: oklch(0.47 0.015 258);
+  --faint: oklch(0.61 0.012 258);
+  --line: oklch(0.9 0.008 258);
+  --line-soft: oklch(0.93 0.006 258);
+  --panel: oklch(1 0 0);
+  --panel-2: oklch(0.985 0.004 258);
+  --code-bg: oklch(0.965 0.006 258);
+
+  --wrap: 1200px;
+  --radius: 14px;
+
+  /* ---- Live control state. See the CONTROLS comment in the script. ---- */
+  --ui-scrim: 1;
+}
+
+/*
+ * THEME — the page may follow the viewer. The tiles must not.
+ *
+ * A tile's band is a property of the physical card. DBS Altitude is a pale
+ * silver card and it is still a pale silver card at 3am with the lights off.
+ * Re-banding tiles under `prefers-color-scheme: dark` would invert the single
+ * cue the system spends its entire contrast budget on, and would quietly
+ * falsify the argument in "Contrast, by construction" — those numbers are
+ * computed per band against a fixed base colour, so a tile that changes band
+ * with the viewer's OS setting has no measured contrast at all.
+ *
+ * So: this block re-themes the chrome variables and nothing else.
+ * `css/cards.css` is left completely alone, and every tile, motif swatch and
+ * anatomy panel below carries its colours inline. A Paper card stays Paper.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(0.185 0.014 258);
+    --ink: oklch(0.95 0.006 258);
+    --muted: oklch(0.73 0.012 258);
+    --faint: oklch(0.6 0.012 258);
+    --line: oklch(0.3 0.012 258);
+    --line-soft: oklch(0.26 0.012 258);
+    --panel: oklch(0.225 0.014 258);
+    --panel-2: oklch(0.25 0.014 258);
+    --code-bg: oklch(0.245 0.014 258);
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  margin: 0;
+}
+
+h1 { font-size: clamp(38px, 7vw, 68px); }
+h2 { font-size: clamp(27px, 4vw, 38px); }
+h3 { font-size: 19px; }
+
+p { margin: 0 0 14px; }
+p:last-child { margin-bottom: 0; }
+
+a { color: inherit; text-decoration-color: var(--faint); text-underline-offset: 2px; }
+a:hover { text-decoration-color: currentColor; }
+
+code, pre { font-family: var(--font-mono); }
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Section scaffolding --------------------------------------------------- */
+
+section { padding: 72px 0; border-top: 1px solid var(--line-soft); }
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin: 0 0 12px;
+}
+
+.lede {
+  font-size: 17px;
+  color: var(--muted);
+  max-width: 68ch;
+  margin: 16px 0 0;
+}
+
+.prose { max-width: 68ch; }
+h2 + .prose { margin-top: 18px; }   /* .lede carries its own; a bare .prose does not */
+
+/* --- Hero ------------------------------------------------------------------ */
+
+.hero { padding: 76px 0 64px; }
+
+.hero__sub {
+  font-size: 18px;
+  color: var(--muted);
+  margin: 18px 0 0;
+  max-width: 62ch;
+}
+
+.hero__problem {
+  margin: 26px 0 0;
+  max-width: 62ch;
+  font-size: 16px;
+}
+
+.hero__problem strong { font-weight: 600; }
+
+.hero__strip {
+  margin: 40px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 12px;
+}
+
+.facts {
+  margin: 30px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.facts li { display: flex; align-items: baseline; gap: 7px; }
+.facts b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.facts li + li::before { content: "·"; color: var(--faint); margin-right: 11px; }
+
+/* --- Rules ----------------------------------------------------------------- */
+
+.rules {
+  margin: 40px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.rule {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 22px 22px 24px;
+}
+
+.rule__n {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+  display: block;
+  margin-bottom: 10px;
+}
+
+.rule h3 { margin-bottom: 10px; }
+.rule p { font-size: 14.5px; color: var(--muted); }
+.rule .num { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/*
+ * --- Anatomy diagram -------------------------------------------------------
+ *
+ * Four real tiles with layers progressively revealed, rather than a drawing of
+ * a tile. Using the shipped markup and the shipped stylesheet means the
+ * diagram cannot drift away from what the library actually renders — hiding a
+ * layer with `visibility` keeps the box in place so the four panels stay in
+ * register with each other.
+ *
+ * These panels are pinned to the shipped defaults (strength 1.5, wash 1) and
+ * deliberately ignore the controls further down: a diagram that moves while
+ * you are reading it is not explaining anything.
+ */
+
+.anatomy { margin: 44px 0 0; }
+
+.anatomy__grid {
+  margin: 22px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+
+.anat__fig { position: relative; }
+
+.anat[data-layer="1"] .mc-card__crest,
+.anat[data-layer="1"] .mc-card__wash,
+.anat[data-layer="1"] .mc-card__body,
+.anat[data-layer="2"] .mc-card__wash,
+.anat[data-layer="2"] .mc-card__body,
+.anat[data-layer="3"] .mc-card__body { visibility: hidden; }
+
+/* Geometry callouts: dashed rules at the crest edge and the two wash stops. */
+.anat__mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed oklch(0.55 0.02 258 / 0.75);
+  pointer-events: none;
+}
+
+.anat__mark span {
+  position: absolute;
+  top: 6px;
+  left: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: oklch(0.35 0.02 258);
+  background: oklch(1 0 0 / 0.82);
+  border-radius: 3px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+
+.anat__cap { margin: 12px 0 0; }
+
+.anat__cap b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.anat__cap .anat__desc {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.anat__num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+  margin-right: 6px;
+}
+
+/* --- Motif library --------------------------------------------------------- */
+
+.motifs {
+  margin: 36px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+  gap: 16px;
+}
+
+.motif {
+  min-width: 0;   /* same reason as .snip — the CSS inside must not size the track */
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * The swatch shows a family full-bleed and unmasked — the point here is the
+ * geometry itself, not how it sits on a tile, which the anatomy above already
+ * covers. Colours are inline (the family's own band and base) so this
+ * construct is exempt from the page's dark-mode block for the same reason the
+ * tiles are.
+ */
+.motif__swatch {
+  position: relative;
+  height: 96px;
+  border-bottom: 1px solid var(--line);
+}
+
+.motif__swatch > div {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat;
+}
+
+.motif__meta { padding: 13px 14px 4px; }
+
+.motif__label {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.motif__id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+  margin-left: 6px;
+  font-weight: 400;
+}
+
+.motif__used {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.motif details { margin-top: auto; }
+
+.motif summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 9px 14px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  user-select: none;
+}
+
+.motif summary::-webkit-details-marker { display: none; }
+/*
+ * Literal characters, not `\2212` — a CSS hex escape eats the single space
+ * that terminates it, which rendered the open state as "−show CSS".
+ */
+.motif summary::before { content: "+ "; font-family: var(--font-mono); }
+.motif details[open] summary::before { content: "− "; }
+.motif summary:hover { color: var(--ink); }
+
+.motif__css { padding: 0 14px 14px; }
+
+.motif__css pre {
+  margin: 0;
+  background: var(--code-bg);
+  border-radius: 8px;
+  padding: 10px 11px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  max-height: 168px;
+  overflow: auto;
+  white-space: pre;
+  color: var(--muted);
+}
+
+.copy {
+  margin-top: 8px;
+  font: 500 12px/1 var(--font-sans);
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+
+.copy:hover { color: var(--ink); border-color: var(--faint); }
+
+/* --- Controls -------------------------------------------------------------- */
+
+.controls {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  margin: 34px 0 0;
+}
+
+@supports (backdrop-filter: blur(10px)) {
+  .controls {
+    background: color-mix(in oklab, var(--bg) 86%, transparent);
+    backdrop-filter: blur(10px);
+  }
+}
+
+.controls__inner {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 24px;
+}
+
+.ctl { display: flex; flex-direction: column; gap: 4px; min-width: 168px; }
+
+.ctl__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ctl label,
+.ctl legend {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  padding: 0;
+}
+
+.ctl__val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The 35px height is not decoration. The bar bottom-aligns its controls, and a
+ * default range box is ~16px against the segmented control's ~35px, which
+ * pushed the "Band" legend 19px above the two slider labels. Matching the
+ * heights puts every label on one line — and gives the sliders a bigger touch
+ * target as a side effect.
+ */
+.ctl input[type="range"] { width: 100%; height: 35px; accent-color: var(--ink); margin: 0; }
+
+.ctl--check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 7px;
+}
+
+.ctl--check input { accent-color: var(--ink); width: 15px; height: 15px; margin: 0; }
+.ctl--check label { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); font-weight: 500; }
+
+/*
+ * The band filter is a real radio group in a fieldset, styled as a segmented
+ * control. Buttons plus aria-checked would look identical and would have to
+ * reimplement arrow-key roving focus and the group announcement; radios get
+ * both from the platform for free.
+ */
+.bandset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.bandset legend { margin-bottom: 4px; }
+
+.seg {
+  position: relative;
+  display: flex;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.seg label {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--muted);
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.seg input:checked + label { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px oklch(0.4 0.03 258 / 0.14); }
+.seg input:focus-visible + label { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+.btn {
+  font: 500 12.5px/1 var(--font-sans);
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+  margin-bottom: 2px;
+}
+
+.btn:hover { color: var(--ink); border-color: var(--faint); }
+
+.controls__note {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 0 24px 12px;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+/* --- Gallery --------------------------------------------------------------- */
+
+.gallery { margin: 32px 0 0; }
+
+.group + .group { margin-top: 38px; }
+
+.group__head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.group__head h3 { flex: none; }
+
+.group__count {
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.group__count > span { display: none; }
+
+.group__rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+/*
+ * Filtering and the last-4 toggle are class/attribute switches on containers,
+ * never a rebuild of the 47 tiles. Groups that are empty in the selected band
+ * (Others is Paper-only) remove themselves, and the visible count follows,
+ * with no per-filter JavaScript beyond one live-region announcement.
+ */
+.gallery[data-band="ink"] .mc-card[data-band="paper"],
+.gallery[data-band="paper"] .mc-card[data-band="ink"] { display: none; }
+
+.gallery[data-band="ink"] .group[data-ink="0"],
+.gallery[data-band="paper"] .group[data-paper="0"] { display: none; }
+
+.gallery[data-band="all"] .group__count > [data-count="all"],
+.gallery[data-band="ink"] .group__count > [data-count="ink"],
+.gallery[data-band="paper"] .group__count > [data-count="paper"] { display: inline; }
+
+.no-last4 .mc-card__last4 { display: none; }
+
+/* --- Tables & measured numbers ---------------------------------------------- */
+
+.table-scroll { overflow-x: auto; margin: 26px 0 0; }
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 520px;
+  font-size: 14px;
+}
+
+th, td {
+  text-align: left;
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+
+th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+tbody th {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+td code { font-size: 12.5px; }
+td .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.measured {
+  margin: 26px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.stat {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+}
+
+.stat b {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 31px;
+  font-weight: 400;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 7px;
+}
+
+/* --- Code blocks ----------------------------------------------------------- */
+
+/*
+ * `minmax(0, 1fr)` and the explicit `min-width` are not belt-and-braces: a grid
+ * item defaults to `min-width: auto`, so the long unbroken gradient values in
+ * these <pre> blocks size the track from their own content and push the whole
+ * page into a horizontal scroll on a phone. The pre scrolls; the page must not.
+ */
+.snips {
+  margin: 32px 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.snip { min-width: 0; }
+.snip h3 { font-size: 17px; margin-bottom: 4px; }
+.snip p { font-size: 13.5px; color: var(--muted); margin: 6px 0 10px; max-width: 72ch; }
+
+.snip pre {
+  margin: 0;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 15px 16px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.props {
+  margin: 30px 0 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+}
+
+.props h3 { font-size: 17px; margin-bottom: 10px; }
+.props > p { font-size: 13.5px; color: var(--muted); margin: 0 0 14px; max-width: 72ch; }
+.props dl { margin: 0; font-size: 13.5px; }
+.props dt { font-family: var(--font-mono); font-size: 12px; margin-top: 12px; }
+.props dt:first-child { margin-top: 0; }
+.props dd { margin: 3px 0 0; color: var(--muted); max-width: 72ch; }
+
+/* --- Disclaimers & footer --------------------------------------------------- */
+
+.legal {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 26px 26px 28px;
+  margin: 26px 0 0;
+  max-width: 80ch;
+}
+
+.legal ul { margin: 0; padding-left: 20px; }
+.legal li { margin-bottom: 10px; font-size: 14px; color: var(--muted); }
+.legal li:last-child { margin-bottom: 0; }
+.legal strong { color: var(--ink); font-weight: 600; }
+.legal__more { margin-top: 18px; font-size: 13.5px; color: var(--muted); }
+
+footer {
+  border-top: 1px solid var(--line-soft);
+  padding: 30px 0 60px;
+  font-size: 13px;
+  color: var(--faint);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.nojs {
+  font-size: 13.5px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+/* --- Narrow ---------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .wrap, .controls__inner, .controls__note { padding-left: 16px; padding-right: 16px; }
+  section { padding: 52px 0; }
+  .hero { padding: 52px 0 44px; }
+  body { font-size: 14.5px; }
+  .ctl { min-width: 140px; flex: 1 1 140px; }
+  .controls__inner { gap: 12px 16px; }
+  .legal, .rule, .props, .stat { padding-left: 18px; padding-right: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+
+<body>
+
+<!-- Single shared polite announcer: filter results and copy confirmations. -->
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
+
+<main>
+
+<!-- ======================================================================
+     1 — HERO
+     ====================================================================== -->
+<header class="hero wrap">
+  <p class="eyebrow">CSS technique · v1.0.0</p>
+  <h1>The Muted Card System</h1>
+  <p class="hero__sub">
+    A CSS technique for tiles that have to stay recognisable while carrying text —
+    two lightness bands, 23 pure-CSS motif families, and a contrast floor that holds
+    by construction rather than by measurement.
+  </p>
+
+  <div class="hero__problem prose">
+    <p>
+      Card art is drawn to be seen alone and at arm's length: full-bleed gradients, a
+      foil sweep, a mark sitting wherever the composition wants it. None of that was
+      designed to sit underneath a label in a list. Use the artwork raw and the type on
+      top of it stops being readable; drop the artwork entirely and every row in the list
+      collapses into the same grey rectangle.
+    </p>
+    <p>
+      This is the third option. <strong>Keep the hue and the shape of the motif, and
+      discard the lightness and the saturation that were doing the fighting.</strong>
+      What survives is enough to tell one card from another at a glance, and quiet enough
+      that text can sit anywhere on it.
+    </p>
+  </div>
+
+  <!-- Six tiles, both bands, spread across the hue circle plus one achromatic. -->
+  <div class="hero__strip" id="hero-strip">
+    <p class="nojs">The example tiles on this page are composed by <code>dist/cards.global.js</code>, which has not loaded.</p>
+  </div>
+
+  <ul class="facts">
+    <li><b>23</b> motif families</li>
+    <li><b>47</b> example cards</li>
+    <li><b>0</b> dependencies</li>
+    <li><b>MIT</b> licensed</li>
+  </ul>
+</header>
+
+<!-- ======================================================================
+     2 — THE TECHNIQUE
+     ====================================================================== -->
+<section id="technique">
+  <div class="wrap">
+    <p class="eyebrow">The technique</p>
+    <h2>Five rules</h2>
+    <p class="lede">
+      This is the transferable part. The rules are not specific to payment cards — they
+      apply to any surface that has to carry an identity and a label at the same time.
+      Every number below is enforced by code rather than by review, though not all of it in
+      one place. <code>src/validate.js</code> holds rule 01's band ranges, rule 02's chroma
+      ceiling and the contrast floors, checked per card, plus rule 05 across the whole set.
+      Rule 03's alphas are authored in <code>src/motifs.js</code> and pinned in
+      <code>test/motifs.test.js</code>; rule 04's geometry lives in <code>GEOMETRY</code>
+      (<code>src/card.js</code>), which <code>test/card.test.js</code> asserts against
+      <code>css/cards.css</code>. Nothing below is a number only this page knows.
+    </p>
+
+    <div class="rules">
+      <article class="rule">
+        <span class="rule__n">01</span>
+        <h3>Band the lightness</h3>
+        <p>
+          Two bands, and only two: <span class="num">Ink</span> at L
+          <span class="num">0.27–0.34</span>, <span class="num">Paper</span> at L
+          <span class="num">0.90–0.97</span>. Pick whichever the physical card sits closer
+          to and snap to it — never a third band, never a value between them.
+        </p>
+        <p>
+          This is the rule that makes the rest cheap. Once a surface is banded, contrast
+          becomes a property of the band rather than of the individual card, and one fixed
+          set of text colours answers the question for the whole catalogue.
+        </p>
+      </article>
+
+      <article class="rule">
+        <span class="rule__n">02</span>
+        <h3>Keep hue, cap chroma</h3>
+        <p>
+          Copy the hue angle exactly. Hue is the channel recognition actually runs on; it
+          costs nothing to preserve and it is the first thing a redesign throws away.
+        </p>
+        <p>
+          Then clamp chroma to <span class="num">≤ 0.085</span> and let the rest go.
+          Maybank XL stays unmistakably yellow at C <span class="num">0.078</span> — it
+          simply stops shouting over the text sitting on top of it.
+        </p>
+      </article>
+
+      <article class="rule">
+        <span class="rule__n">03</span>
+        <h3>Motif as lightness only</h3>
+        <p>
+          Redraw the geometry at true scale, then paint it white-on-Ink or black-on-Paper
+          at <span class="num">3–11%</span> base alpha and nothing else — 18 authored
+          values, most of them inside <span class="num">4–9%</span>, with
+          <code>plain</code> at 3% and <code>brush</code> at 11% holding the ends. A
+          strength control scales that alpha: the <span class="num">1.5</span> default
+          renders <span class="num">4.5–16.5%</span>, and the <span class="num">1.8</span>
+          ceiling tops out at <span class="num">19.8%</span>.
+        </p>
+        <p>
+          No motif carries colour, which is why no motif can threaten type. There is no
+          code path in <code>motifImage()</code> that can emit a saturated or an opaque
+          mark — every alpha in all 23 families derives from the same clamped strength
+          multiplier. Twenty-two families take it through one <code>rgba()</code> helper;
+          <code>chevron</code> is a stroked SVG, so it carries the same derived value on
+          <code>stroke-opacity</code> instead, in the same two band colours.
+        </p>
+      </article>
+
+      <article class="rule">
+        <span class="rule__n">04</span>
+        <h3>Crest the motif, wash the column</h3>
+        <p>
+          The motif occupies the trailing <span class="num">44%</span> of the tile, fading
+          in from the right and down from the top. It is a crest, not a background.
+        </p>
+        <p>
+          A wash of the tile's <em>own base colour</em> runs across the leading column —
+          flat from <span class="num">0</span> to <span class="num">50%</span>, gone by
+          <span class="num">74%</span> — while the crest's mask only starts opening at
+          <span class="num">56%</span>. The name is then capped at
+          <code>--mc-text-column</code> (<span class="num">74%</span>), which makes “type
+          never touches pattern, at any strength” a property of the geometry rather than a
+          hope about how long card names happen to be. That cap is what turns rule 03's
+          alpha ceiling into a taste decision instead of a load-bearing one — widen it and
+          you are trading the guarantee for longer labels.
+        </p>
+      </article>
+
+      <article class="rule">
+        <span class="rule__n">05</span>
+        <h3>Motif disambiguates the achromatics</h3>
+        <p>
+          Over half of this set — 25 of the 47 — is black, charcoal, silver or a
+          near-neutral navy. Down there hue carries almost nothing and the motif is the
+          only identity cue left, so within a band no two achromatic cards may share a
+          family.
+        </p>
+        <p>
+          The one deliberate exception is network twins — a single artwork issued across
+          several networks. They share a family on purpose: muting cannot separate what was
+          never visually separate, and giving them different motifs would be a lie about
+          the cards.
+        </p>
+      </article>
+    </div>
+
+    <!-- ---- Anatomy ---- -->
+    <div class="anatomy">
+      <h3>Anatomy — four layers, and the order is load-bearing</h3>
+      <p class="lede">
+        Built from the shipped markup and the shipped stylesheet, with each layer revealed
+        in turn. Watch the third panel: that is the moment the pattern stops being allowed
+        anywhere near the text column. These four are pinned to the shipped defaults and
+        ignore the controls further down.
+      </p>
+      <div class="anatomy__grid" id="anatomy">
+        <p class="nojs">The anatomy diagram is composed by <code>dist/cards.global.js</code>, which has not loaded.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
+     3 — THE MOTIF LIBRARY
+     ====================================================================== -->
+<section id="motifs">
+  <div class="wrap">
+    <p class="eyebrow">The motif library</p>
+    <h2>23 families, all pure CSS</h2>
+    <p class="lede">
+      Gradients, repeating gradients and conic sweeps, plus exactly one inline SVG for the
+      zigzag — a stroked polyline has no gradient equivalent. No images, no fonts, no
+      sprite sheet. Each family is shown full-bleed and unmasked at the shipped
+      <code>1.5</code> strength, over the band it is normally used in; open
+      <em>show CSS</em> for the literal <code>background-image</code> the library emits.
+      A card with no usable motif gets <code>plain</code> and still reads correctly — the
+      fallback is a designed member of the library, not an error state.
+    </p>
+
+    <ul class="motifs" id="motif-library">
+      <li><p class="nojs">The motif library is composed by <code>dist/cards.global.js</code>, which has not loaded.</p></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ======================================================================
+     4 — CONTROLS + GALLERY
+     ====================================================================== -->
+<section id="gallery-section">
+  <div class="wrap">
+    <p class="eyebrow">The examples</p>
+    <h2>47 cards, one recipe</h2>
+    <p class="lede">
+      The catalogue exists to prove the method scales past the three or four cards a
+      technique usually gets demonstrated on. Adding card 48 is three values and an enum —
+      a band, a base colour, a motif name — with nothing to re-check by eye.
+    </p>
+  </div>
+
+  <div class="controls">
+    <div class="controls__inner">
+      <div class="ctl">
+        <div class="ctl__row">
+          <label for="strength">Motif strength</label>
+          <span class="ctl__val" id="strength-val">150%</span>
+        </div>
+        <input type="range" id="strength" min="0" max="180" step="5" value="150" aria-valuetext="150%">
+      </div>
+
+      <div class="ctl">
+        <div class="ctl__row">
+          <label for="scrim">Column wash</label>
+          <span class="ctl__val" id="scrim-val">100%</span>
+        </div>
+        <input type="range" id="scrim" min="0" max="100" step="5" value="100" aria-valuetext="100%">
+      </div>
+
+      <fieldset class="ctl bandset">
+        <legend>Band</legend>
+        <div class="seg">
+          <input type="radio" name="band" id="band-all" value="all" checked>
+          <label for="band-all">All</label>
+          <input type="radio" name="band" id="band-ink" value="ink">
+          <label for="band-ink">Ink</label>
+          <input type="radio" name="band" id="band-paper" value="paper">
+          <label for="band-paper">Paper</label>
+        </div>
+      </fieldset>
+
+      <div class="ctl ctl--check">
+        <input type="checkbox" id="last4" checked>
+        <label for="last4">Show last 4</label>
+      </div>
+
+      <button type="button" class="btn" id="reset">Reset</button>
+    </div>
+    <p class="controls__note">
+      Turning the column wash down is how you <em>see</em> why it exists — the motif starts
+      creeping under the card name and the tile stops being readable. It is a
+      demonstration, not a recommended setting.
+    </p>
+  </div>
+
+  <div class="wrap">
+    <div class="gallery" id="gallery" data-band="all">
+      <p class="nojs">The gallery is composed by <code>dist/cards.global.js</code>, which has not loaded.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
+     5 — CONTRAST, BY CONSTRUCTION
+     ====================================================================== -->
+<section id="contrast">
+  <div class="wrap">
+    <p class="eyebrow">Contrast, by construction</p>
+    <h2>Why no card needs checking</h2>
+
+    <div class="prose">
+      <p>
+        The usual way to ship 47 coloured surfaces with text on them is to measure 47
+        surfaces, find a handful of failures, and hand-tune those. This system does not do
+        that, and the reason is structural rather than lucky.
+      </p>
+      <p>
+        Rule 01 confines every base colour to a narrow lightness window and rule 02 caps
+        chroma, so <em>“is this text token legible on this base”</em> has one answer per
+        band instead of one per card. Rule 04 paints the text column in the tile's own base
+        colour and caps the name at <code>--mc-text-column</code>, so the pixels behind
+        every glyph are the base and nothing else — for any motif family, at any strength.
+        Push the strength control to its <code>1.8</code> ceiling and the numbers behind
+        the type do not move.
+      </p>
+      <p>
+        That is the whole argument: contrast is a property of the band, so one fixed token
+        set per band clears the floors for every card in the set — including cards that do
+        not exist yet.
+      </p>
+    </div>
+
+    <!-- Numbers re-derived from src/ before publishing, not hand-copied. -->
+    <div class="measured">
+      <div class="stat">
+        <b>6.45:1</b>
+        <span>Worst label role across all 47 — <code>uob-ladys</code>, on
+        <code>muted</code> and <code>faint</code>. Floor is 4.5:1.</span>
+      </div>
+      <div class="stat">
+        <b>11.99:1</b>
+        <span>Worst <code>strong</code> role — <code>citi-cash-back-plus</code>. Floor is
+        7:1.</span>
+      </div>
+      <div class="stat">
+        <b>47 / 47</b>
+        <span><code>validateCatalog(CARDS).ok === true</code>, with exactly one warning:
+        <code>uob-ladys-solitaire</code>'s base falls outside sRGB and is clipped on screen,
+        because violet runs out of gamut near the top of the Paper band. Expected,
+        documented, not an error.</span>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <caption class="sr-only">Text roles, their contrast floors and their intended use</caption>
+        <thead>
+          <tr><th scope="col">Role</th><th scope="col">Floor</th><th scope="col">What it is for</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">title</th>
+            <td><span class="num">4.5:1</span></td>
+            <td>The card name. The one piece of text the shipped tile requires.</td>
+          </tr>
+          <tr>
+            <th scope="row">detail</th>
+            <td><span class="num">4.5:1</span></td>
+            <td>Secondary identity — the last-4 digit group on the shipped tile.</td>
+          </tr>
+          <tr>
+            <th scope="row">strong</th>
+            <td><span class="num">7:1</span></td>
+            <td>A headline you add. Held above AA on purpose: large numerals set at low
+            contrast are the most common failure in this kind of interface.</td>
+          </tr>
+          <tr>
+            <th scope="row">muted</th>
+            <td><span class="num">4.5:1</span></td>
+            <td>A supporting line of your own content.</td>
+          </tr>
+          <tr>
+            <th scope="row">faint</th>
+            <td><span class="num">4.5:1</span></td>
+            <td>The quietest text still held to AA. Nothing in the system goes below it.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="lede">
+      Measurement converts each base OKLCH → sRGB with clipping included, alpha-composites
+      the translucent Ink tokens over it, then computes WCAG 2.x contrast — all of it in
+      <code>src/color.js</code>, with no dependencies. <code>npm test</code> enforces both
+      floors on every card, so a new card that would break the system fails the suite
+      instead of shipping as a grey-on-grey tile.
+    </p>
+  </div>
+</section>
+
+<!-- ======================================================================
+     6 — USING IT
+     ====================================================================== -->
+<section id="use">
+  <div class="wrap">
+    <p class="eyebrow">Using it</p>
+    <h2>Three ways in</h2>
+    <p class="lede">
+      The stylesheet is the geometry, the custom properties are the identity. That split is
+      the point: adding a card touches data, never CSS.
+    </p>
+
+    <div class="snips">
+      <div class="snip">
+        <h3>1 — Plain script, no build</h3>
+        <p>The path this page itself takes. Works from <code>file://</code>.</p>
+<pre><code>&lt;link rel="stylesheet" href="css/cards.css"&gt;
+&lt;script src="dist/cards.global.js"&gt;&lt;/script&gt;
+
+&lt;article class="mc-card"&gt;
+  &lt;div class="mc-card__crest" aria-hidden="true"&gt;&lt;/div&gt;
+  &lt;div class="mc-card__wash"  aria-hidden="true"&gt;&lt;/div&gt;
+  &lt;div class="mc-card__body"&gt;
+    &lt;div class="mc-card__name"&gt;UOB One&lt;/div&gt;
+    &lt;div class="mc-card__last4"&gt;•••• 0244&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/article&gt;
+
+&lt;script&gt;
+  var MCS  = window.MutedCardSystem;
+  var card = MCS.resolveCard('UOB One');      // by id or by display name
+  var el   = document.querySelector('.mc-card');
+  var vars = MCS.cardCssVars(card);           // the 12 custom properties
+  for (var k in vars) el.style.setProperty(k, vars[k]);
+&lt;/script&gt;</code></pre>
+      </div>
+
+      <div class="snip">
+        <h3>2 — ESM</h3>
+        <p>
+          <code>cardCssText()</code> is the same 12 properties as one <code>style</code>
+          string, for the common case of setting them on a single element.
+        </p>
+<pre><code>import { resolveCard, cardCssText } from '@alhazjm/cards';
+import '@alhazjm/cards/css';
+
+const card = resolveCard('Citi Rewards');
+el.setAttribute('style', cardCssText(card, { motifStrength: 1.5, scrim: 1 }));</code></pre>
+      </div>
+
+      <div class="snip">
+        <h3>3 — Inside a renderer</h3>
+        <p>
+          <code>cardCssVars()</code> returns a plain object, which is already the shape
+          React's <code>style</code> prop wants. <code>cardStyles()</code> returns one style
+          <em>string</em> per layer instead — for renderers that take strings (Svelte, Vue,
+          Angular), or when you would rather not ship the stylesheet at all.
+        </p>
+<pre><code>import { cardStyles, cardCssVars, resolveCard } from '@alhazjm/cards';
+
+// With the stylesheet — the object drops straight into the style prop.
+&lt;article className="mc-card" style={cardCssVars(card)}&gt; … &lt;/article&gt;
+
+// Without it — four layers, four strings, in this order.
+const s = cardStyles(resolveCard('DBS Altitude'), { motifStrength: 1.5 });
+
+&lt;article style={s.root}&gt;
+  &lt;div style={s.crest} aria-hidden="true"&gt;&lt;/div&gt;
+  &lt;div style={s.wash}  aria-hidden="true"&gt;&lt;/div&gt;
+  &lt;div style={s.content}&gt;
+    &lt;div style={{ color: s.tokens.title }}&gt;DBS Altitude&lt;/div&gt;
+    &lt;div style={{ color: s.tokens.detail }}&gt;•••• 7129&lt;/div&gt;
+  &lt;/div&gt;
+&lt;/article&gt;</code></pre>
+      </div>
+    </div>
+
+    <div class="props">
+      <h3>The 12 custom properties</h3>
+      <p>
+        Five of them are the reason this is a system and not a stylesheet. The shipped tile
+        renders a name and a digit group, and uses two text tokens; the other five are
+        emitted on every tile anyway, so that an application putting <em>its own</em>
+        content on a card never has to invent a colour on top of a muted base — which is
+        the one reliable way to lose the guarantee.
+      </p>
+      <dl>
+        <dt>--mc-base · --mc-base-fade · --mc-motif · --mc-motif-size · --mc-scrim</dt>
+        <dd>
+          The surface. <code>--mc-base-fade</code> is the base at alpha 0, never the
+          <code>transparent</code> keyword — <code>transparent</code> is transparent
+          <em>black</em>, and fading to it drags a grey fringe through the middle of the
+          tile.
+        </dd>
+        <dt>--mc-t-title · --mc-t-detail</dt>
+        <dd>Used by the shipped tile: the card name and the last-4 group.</dd>
+        <dt>--mc-t-strong · --mc-t-muted · --mc-t-faint · --mc-bar-track · --mc-bar-fill</dt>
+        <dd>
+          Emitted for <em>your</em> content, and used by none of the library's own rules.
+          Every one is already known-safe on both bands, and
+          <code>--mc-t-strong</code> is held to 7:1 rather than 4.5:1.
+        </dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
+     7 — DISCLAIMERS
+     ====================================================================== -->
+<section id="legal">
+  <div class="wrap">
+    <p class="eyebrow">Please read</p>
+    <h2>What this is not</h2>
+
+    <div class="legal">
+      <ul>
+        <li>
+          <strong>Not affiliated.</strong> This is an independent, unofficial piece of
+          open-source design work. It is not affiliated with, endorsed by, sponsored by or
+          approved by any bank, card issuer, payment network or co-brand partner named
+          anywhere on this page or in this repository.
+        </li>
+        <li>
+          <strong>Names identify, they do not claim.</strong> Issuer, network and product
+          names are the trademarks of their respective owners and appear here nominatively:
+          solely to identify which product a given tile stands for. A tile is useless if you
+          cannot tell which card it represents.
+        </li>
+        <li>
+          <strong>No artwork is reproduced.</strong> There are no logos, wordmarks,
+          photographs, scans, renders or traced vectors here, in any format. Every motif is
+          original CSS geometry named for what it draws — concentric arcs, low-poly planes,
+          topographic rings, dot lattice. The <code>usedBy</code> label records which tiles
+          a family is assigned to; it does not mean the family reproduces or imitates that
+          card's design, and no motif should be described as “the &lt;issuer&gt; pattern”.
+        </li>
+        <li>
+          <strong>These are not brand colours.</strong> Each base is a muted derivation of a
+          general hue impression. Rule 01 snaps lightness into a band and rule 02 clamps
+          chroma to 0.085, so the published value is by construction a long way from
+          whatever it started near — that discarding is the entire point. The values are
+          chosen to keep 47 tiles legible next to each other, are not accurate to any brand
+          guideline, and must not be used as brand colours.
+        </li>
+        <li>
+          <strong>The digits are fictional.</strong> Every last-4 group on this page is
+          synthetic and generated at render time — an FNV-1a hash of the card's id, mod
+          10000, zero-padded. Nothing is stored, and no real card number appears anywhere in
+          this repository.
+        </li>
+      </ul>
+      <p class="legal__more">
+        Full statement, including how to reach me if you own rights in a name represented
+        here: <a href="./TRADEMARKS.md">TRADEMARKS.md</a>.
+      </p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <span><a href="https://github.com/alhazjm/cards">github.com/alhazjm/cards</a></span>
+  <span>MIT licensed</span>
+  <span>Zero dependencies</span>
+</footer>
+
+<script>
+/* ==========================================================================
+   Page script. Classic, no modules, no fetch — this page has to open straight
+   off disk, where `type="module"` is blocked by CORS and fetch() cannot read a
+   sibling file.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var MCS = window.MutedCardSystem;
+  if (!MCS) return;   // the .nojs paragraphs stay put and explain themselves
+
+  var doc = document.documentElement;
+  var live = document.getElementById('live');
+
+  /* --------------------------------------------------------------------
+     Last-4 digits — synthetic, generated here, never stored.
+
+     FNV-1a over the card id, mod 10000, zero-padded. Deterministic, so a tile
+     looks the same on every load; meaningless, so it cannot be mistaken for a
+     real number. `Math.imul` is what keeps the multiply in 32-bit range and
+     `>>> 0` keeps the hash unsigned.
+     -------------------------------------------------------------------- */
+  function last4(id) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < id.length; i++) {
+      h ^= id.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return String(h % 10000).padStart(4, '0');
+  }
+
+  /* --------------------------------------------------------------------
+     CONTROLS — why the live values live in custom properties on :root.
+
+     Two sliders over 47 tiles is the obvious place to write something slow.
+     Rebuilding tiles, or even looping over 47 elements per input event, means
+     47 style recalculations for every 5-unit step of a drag.
+
+     Instead, every distinct (motif, band) pair in the catalogue gets one
+     variable on the root element — 31 of them, for 47 cards — and each tile's
+     inline style points at the one it needs:
+
+         --mc-motif: var(--m-ripple-ink);
+         --mc-scrim: var(--ui-scrim);
+
+     A drag then writes 31 properties (strength) or exactly one (wash) on a
+     single element and lets the engine repaint. Inline styles are also what
+     makes `--mc-scrim` controllable at all: `css/cards.css` declares a fallback
+     on `.mc-card` itself, which would otherwise shadow anything inherited from
+     an ancestor.
+
+     Everything from `cardCssVars()` that does NOT move — base, fade, motif
+     size, the seven text tokens — is still written per tile, once, at build.
+     -------------------------------------------------------------------- */
+
+  var PAIRS = (function () {
+    var seen = {}, out = [];
+    MCS.CARDS.forEach(function (c) {
+      var key = c.motif + '|' + c.band;
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(c);
+    });
+    return out;
+  })();
+
+  function motifVar(card) { return '--m-' + card.motif + '-' + card.band; }
+
+  function applyStrength(strength) {
+    for (var i = 0; i < PAIRS.length; i++) {
+      doc.style.setProperty(
+        motifVar(PAIRS[i]),
+        MCS.motifImage(PAIRS[i].motif, PAIRS[i].band, strength)
+      );
+    }
+  }
+
+  // Seed before any tile exists, so no tile is ever inserted pointing at an
+  // undefined variable. `--ui-scrim` has a :root fallback in the stylesheet
+  // above; this makes the JS the single owner of both once it has run.
+  applyStrength(1.5);
+  doc.style.setProperty('--ui-scrim', '1');
+
+  /* --------------------------------------------------------------------
+     Tile construction.
+
+     `pinned` bakes the shipped defaults straight in, for the anatomy panels —
+     a diagram that moves while you are reading it explains nothing. Everything
+     else references the root variables and follows the controls.
+
+     Text goes in via textContent, not innerHTML: several card names carry a
+     typographic apostrophe or a degree sign (Lady's, 90°N).
+     -------------------------------------------------------------------- */
+  function buildTile(card, pinned) {
+    var art = document.createElement('article');
+    art.className = 'mc-card';
+    art.setAttribute('data-band', card.band);
+
+    var vars = MCS.cardCssVars(card);
+    for (var k in vars) {
+      if (!Object.prototype.hasOwnProperty.call(vars, k)) continue;
+      if (!pinned && (k === '--mc-motif' || k === '--mc-scrim')) continue;
+      art.style.setProperty(k, vars[k]);
+    }
+    if (!pinned) {
+      art.style.setProperty('--mc-motif', 'var(' + motifVar(card) + ')');
+      art.style.setProperty('--mc-scrim', 'var(--ui-scrim)');
+    }
+
+    var crest = document.createElement('div');
+    crest.className = 'mc-card__crest';
+    crest.setAttribute('aria-hidden', 'true');
+
+    var wash = document.createElement('div');
+    wash.className = 'mc-card__wash';
+    wash.setAttribute('aria-hidden', 'true');
+
+    var body = document.createElement('div');
+    body.className = 'mc-card__body';
+
+    var name = document.createElement('div');
+    name.className = 'mc-card__name';
+    name.textContent = card.name;
+
+    var digits = document.createElement('div');
+    digits.className = 'mc-card__last4';
+    digits.textContent = '•••• ' + last4(card.id);
+
+    body.appendChild(name);
+    body.appendChild(digits);
+    art.appendChild(crest);   // decorative layers first — the body is the only
+    art.appendChild(wash);    // layer painted above the wash
+    art.appendChild(body);
+    return art;
+  }
+
+  /* ---- 1. Hero strip ------------------------------------------------- */
+  // Both bands, spread around the hue circle, plus one achromatic so the strip
+  // shows the case where the motif is doing all the identification work.
+  var HERO = [
+    'citi-cash-back-plus',   // Ink, blue
+    'hsbc-live-plus',        // Ink, red
+    'uob-visa-signature',    // Ink, green
+    'maybank-xl',            // Paper, yellow at C 0.078, just under the 0.085 ceiling
+    'uob-ladys',             // Paper, violet
+    'dbs-altitude'           // Paper, achromatic — the motif is the only cue
+  ];
+
+  var heroStrip = document.getElementById('hero-strip');
+  heroStrip.textContent = '';
+  HERO.forEach(function (id) {
+    var c = MCS.resolveCard(id);
+    if (c) heroStrip.appendChild(buildTile(c, false));
+  });
+
+  /* ---- 2. Anatomy ---------------------------------------------------- */
+  var LAYERS = [
+    {
+      n: '1', title: 'root',
+      text: 'The base colour, flat, plus the radius and the ID-1 card ratio. One value out of the catalogue.',
+      marks: []
+    },
+    {
+      n: '2', title: 'crest',
+      text: 'The motif, pinned to the trailing 44% and masked so it fades in from the right and down from the top.',
+      marks: [{ left: 56, label: '44% crest' }]
+    },
+    {
+      n: '3', title: 'wash',
+      text: 'A ramp of the tile’s own base colour: flat to 50%, gone by 74%. This is the layer that protects the text column.',
+      marks: [{ left: 50, label: '50%' }, { left: 74, label: '74%' }]
+    },
+    {
+      n: '4', title: 'content',
+      text: 'The name and the digit group, on top of the wash — so the pixels behind every glyph are the base and nothing else.',
+      marks: []
+    }
+  ];
+
+  var anatomyHost = document.getElementById('anatomy');
+  var anatomyCard = MCS.resolveCard('citi-rewards');   // engraved fine line: visible, not loud
+  if (anatomyCard) {
+    anatomyHost.textContent = '';
+    LAYERS.forEach(function (layer) {
+      var panel = document.createElement('div');
+      panel.className = 'anat';
+      panel.setAttribute('data-layer', layer.n);
+
+      var fig = document.createElement('div');
+      fig.className = 'anat__fig';
+      fig.appendChild(buildTile(anatomyCard, true));
+
+      layer.marks.forEach(function (m) {
+        var mark = document.createElement('div');
+        mark.className = 'anat__mark';
+        mark.style.left = m.left + '%';
+        mark.setAttribute('aria-hidden', 'true');
+        var tag = document.createElement('span');
+        tag.textContent = m.label;
+        mark.appendChild(tag);
+        fig.appendChild(mark);
+      });
+
+      var cap = document.createElement('p');
+      cap.className = 'anat__cap';
+      var heading = document.createElement('b');
+      var num = document.createElement('span');
+      num.className = 'anat__num';
+      num.textContent = layer.n;
+      heading.appendChild(num);
+      heading.appendChild(document.createTextNode(layer.title));
+      var desc = document.createElement('span');
+      desc.className = 'anat__desc';
+      desc.textContent = layer.text;
+      cap.appendChild(heading);
+      cap.appendChild(desc);
+
+      panel.appendChild(fig);
+      panel.appendChild(cap);
+      anatomyHost.appendChild(panel);
+    });
+  }
+
+  /* --------------------------------------------------------------------
+     Clipboard.
+
+     `navigator.clipboard` needs a secure context, and file:// is not one in
+     several browsers — the property may be missing, or present and reject.
+     Both paths fall through to a textarea plus the deprecated
+     `execCommand('copy')`, which still works everywhere that matters inside a
+     user gesture. Nothing here is allowed to throw: a failed copy says so on
+     the button and moves on.
+     -------------------------------------------------------------------- */
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    var copied = false;
+    try {
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      copied = document.execCommand('copy');
+    } catch (e) {
+      copied = false;
+    }
+    document.body.removeChild(ta);
+    return copied;
+  }
+
+  function copyText(text, done) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () { done(true); },
+          function () { done(legacyCopy(text)); }
+        );
+        return;
+      }
+    } catch (e) { /* secure-context check threw; fall through */ }
+    done(legacyCopy(text));
+  }
+
+  /* ---- 3. Motif library ---------------------------------------------- */
+  // Pinned at the shipped 1.5 default so the swatch, the revealed CSS and the
+  // copied text are always the same thing. A reference has to hold still.
+  var LIBRARY_STRENGTH = 1.5;
+
+  var libraryHost = document.getElementById('motif-library');
+  libraryHost.textContent = '';
+
+  MCS.MOTIF_FAMILIES.forEach(function (family) {
+    var image = MCS.motifImage(family.id, family.band, LIBRARY_STRENGTH);
+    var size = MCS.motifSize(family.id);
+
+    // Break only between top-level gradient functions, so a long value is
+    // readable in the <pre> without changing what gets copied out.
+    var css = 'background-image:\n  ' + image.replace(/,(?=[a-z-]+\()/gi, ',\n  ') +
+              ';\nbackground-size: ' + size + ';';
+
+    var li = document.createElement('li');
+    li.className = 'motif';
+
+    var swatch = document.createElement('div');
+    swatch.className = 'motif__swatch';
+    swatch.setAttribute('aria-hidden', 'true');   // decorative; the caption carries the meaning
+    swatch.style.background = family.swatchBase;
+    var paint = document.createElement('div');
+    paint.style.backgroundImage = image;
+    paint.style.backgroundSize = size;
+    swatch.appendChild(paint);
+
+    var meta = document.createElement('div');
+    meta.className = 'motif__meta';
+    var label = document.createElement('div');
+    label.className = 'motif__label';
+    label.appendChild(document.createTextNode(family.label));
+    var idEl = document.createElement('span');
+    idEl.className = 'motif__id';
+    idEl.textContent = family.id;
+    label.appendChild(idEl);
+    var used = document.createElement('div');
+    used.className = 'motif__used';
+    used.textContent = family.usedBy;
+    meta.appendChild(label);
+    meta.appendChild(used);
+
+    var details = document.createElement('details');
+    var summary = document.createElement('summary');
+    summary.textContent = 'show CSS';
+    var box = document.createElement('div');
+    box.className = 'motif__css';
+    var pre = document.createElement('pre');
+    pre.textContent = css;
+    pre.setAttribute('tabindex', '0');   // scrollable region, so it must be reachable by keyboard
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'copy';
+    btn.textContent = 'Copy';
+    btn.setAttribute('aria-label', 'Copy the CSS for ' + family.label);
+
+    btn.addEventListener('click', function () {
+      copyText(css, function (copied) {
+        btn.textContent = copied ? 'Copied' : 'Copy failed — select the text';
+        live.textContent = copied
+          ? family.label + ' CSS copied'
+          : family.label + ' CSS could not be copied; select it manually';
+        setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+      });
+    });
+
+    box.appendChild(pre);
+    box.appendChild(btn);
+    details.appendChild(summary);
+    details.appendChild(box);
+
+    li.appendChild(swatch);
+    li.appendChild(meta);
+    li.appendChild(details);
+    libraryHost.appendChild(li);
+  });
+
+  /* ---- 4. Gallery ---------------------------------------------------- */
+  var gallery = document.getElementById('gallery');
+  gallery.textContent = '';
+
+  MCS.cardsByGroup().forEach(function (group) {
+    var inkN = group.cards.filter(function (c) { return c.band === 'ink'; }).length;
+    var paperN = group.cards.length - inkN;
+
+    var sec = document.createElement('div');
+    sec.className = 'group';
+    // Counts as attributes so an empty group hides itself in CSS when the band
+    // filter changes — Others is Paper-only, so it has to disappear under Ink.
+    sec.setAttribute('data-ink', String(inkN));
+    sec.setAttribute('data-paper', String(paperN));
+
+    var head = document.createElement('div');
+    head.className = 'group__head';
+    var h3 = document.createElement('h3');
+    h3.textContent = group.label;
+    var rule = document.createElement('div');
+    rule.className = 'group__rule';
+    var count = document.createElement('div');
+    count.className = 'group__count';
+    [['all', group.cards.length], ['ink', inkN], ['paper', paperN]].forEach(function (pair) {
+      var s = document.createElement('span');
+      s.setAttribute('data-count', pair[0]);
+      s.textContent = pair[1] + (pair[1] === 1 ? ' card' : ' cards');
+      count.appendChild(s);
+    });
+    head.appendChild(h3);
+    head.appendChild(rule);
+    head.appendChild(count);
+
+    var grid = document.createElement('div');
+    grid.className = 'grid';
+    group.cards.forEach(function (c) { grid.appendChild(buildTile(c, false)); });
+
+    sec.appendChild(head);
+    sec.appendChild(grid);
+    gallery.appendChild(sec);
+  });
+
+  /* ---- Wiring -------------------------------------------------------- */
+  var strengthEl = document.getElementById('strength');
+  var strengthOut = document.getElementById('strength-val');
+  var scrimEl = document.getElementById('scrim');
+  var scrimOut = document.getElementById('scrim-val');
+  var last4El = document.getElementById('last4');
+  var resetEl = document.getElementById('reset');
+  var bandEls = Array.prototype.slice.call(document.querySelectorAll('input[name="band"]'));
+
+  var TOTAL = MCS.CARDS.length;
+  var INK_TOTAL = MCS.CARDS.filter(function (c) { return c.band === 'ink'; }).length;
+
+  // Coalesce to one write per frame: a range drag fires far faster than the
+  // compositor can repaint 47 tiles, and the intermediate values are invisible.
+  var queued = 1.5, frame = 0;
+  function scheduleStrength(v) {
+    queued = v;
+    if (frame) return;
+    frame = requestAnimationFrame(function () {
+      frame = 0;
+      applyStrength(queued);
+    });
+  }
+
+  strengthEl.addEventListener('input', function () {
+    var pct = Number(strengthEl.value);
+    strengthOut.textContent = pct + '%';
+    // The native range announces its raw value ("150"); valuetext is what makes
+    // a screen reader say "150 percent" instead.
+    strengthEl.setAttribute('aria-valuetext', pct + '%');
+    scheduleStrength(pct / 100);
+  });
+
+  scrimEl.addEventListener('input', function () {
+    var pct = Number(scrimEl.value);
+    scrimOut.textContent = pct + '%';
+    scrimEl.setAttribute('aria-valuetext', pct + '%');
+    doc.style.setProperty('--ui-scrim', String(pct / 100));
+  });
+
+  last4El.addEventListener('change', function () {
+    doc.classList.toggle('no-last4', !last4El.checked);
+  });
+
+  bandEls.forEach(function (radio) {
+    radio.addEventListener('change', function () {
+      if (!radio.checked) return;
+      gallery.setAttribute('data-band', radio.value);
+      var shown = radio.value === 'all' ? TOTAL
+                : radio.value === 'ink' ? INK_TOTAL
+                : TOTAL - INK_TOTAL;
+      live.textContent = 'Showing ' + shown + ' of ' + TOTAL + ' example cards' +
+        (radio.value === 'all' ? '.' : ' — ' + radio.value + ' band only.');
+    });
+  });
+
+  resetEl.addEventListener('click', function () {
+    strengthEl.value = '150';
+    strengthOut.textContent = '150%';
+    strengthEl.setAttribute('aria-valuetext', '150%');
+    applyStrength(1.5);
+
+    scrimEl.value = '100';
+    scrimOut.textContent = '100%';
+    scrimEl.setAttribute('aria-valuetext', '100%');
+    doc.style.setProperty('--ui-scrim', '1');
+
+    last4El.checked = true;
+    doc.classList.remove('no-last4');
+
+    document.getElementById('band-all').checked = true;
+    gallery.setAttribute('data-band', 'all');
+
+    live.textContent = 'Controls reset. Showing all ' + TOTAL + ' example cards.';
+  });
+})();
+</script>
+
+</body>
+</html>

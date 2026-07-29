@@ -1,0 +1,56 @@
+{
+  "name": "@alhazjm/cards",
+  "version": "1.0.0",
+  "description": "The Muted Card System — a CSS technique for card tiles: keep the hue and the shape of the motif, throw away the lightness and saturation that fight text. 23 pure-CSS motif families, zero dependencies, no build step.",
+  "type": "module",
+  "license": "MIT",
+  "author": "alhazjm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alhazjm/cards.git"
+  },
+  "homepage": "https://alhazjm.github.io/cards/",
+  "bugs": {
+    "url": "https://github.com/alhazjm/cards/issues"
+  },
+  "keywords": [
+    "css",
+    "design-system",
+    "gradients",
+    "patterns",
+    "oklch",
+    "accessibility",
+    "wcag",
+    "contrast",
+    "card",
+    "zero-dependency"
+  ],
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./motifs": "./src/motifs.js",
+    "./catalog": "./src/catalog.js",
+    "./validate": "./src/validate.js",
+    "./color": "./src/color.js",
+    "./css": "./css/cards.css",
+    "./global": "./dist/cards.global.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "css",
+    "dist",
+    "TRADEMARKS.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "build": "node scripts/build-global.mjs",
+    "validate": "node scripts/validate-catalog.mjs",
+    "prepublishOnly": "npm run build && npm test"
+  }
+}

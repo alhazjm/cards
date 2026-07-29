@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Read-only by default. The Pages job widens this for itself and nothing else.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the oldest line the project supports in practice; 22 is what a
+        # contributor on a current Node will actually be running.
+        node-version: ['20', '22']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      # No `npm ci` step on purpose. The project has zero runtime and zero dev
+      # dependencies and therefore no package-lock.json, so `npm ci` would fail
+      # on the missing lockfile. Everything below runs on stock Node: the test
+      # runner is node:test, and both scripts are plain .mjs files.
+
+      - name: Test
+        run: npm test
+
+      - name: Validate catalogue
+        run: npm run validate
+
+      - name: dist is up to date
+        run: |
+          npm run build
+          # `git diff` only reports tracked files, so a build output that was
+          # renamed but never committed would leave the stale copy in place and
+          # slip through as "no changes". Check for untracked files first.
+          untracked="$(git ls-files --others --exclude-standard -- dist/)"
+          if [ -n "$untracked" ]; then
+            echo "::error::dist/ contains a build output that is not committed: $untracked"
+            echo "Fix: 'git add dist/' and commit it."
+            exit 1
+          fi
+          if ! git diff --exit-code -- dist/; then
+            echo ""
+            echo "::error::dist/ is out of date with src/."
+            echo "dist/cards.global.js is a committed build artifact:"
+            echo "consumers load it with a plain <script> tag and have no build step,"
+            echo "so a stale dist/ ships broken code to everyone who is not using ESM."
+            echo "Fix: run 'npm run build' locally and commit the updated dist/."
+            exit 1
+          fi
+
+  # The site is the repository root: index.html lives there and loads
+  # ./css/cards.css and ./dist/cards.global.js by relative path, which is the
+  # same way it works off a local disk. So there is nothing to build and nothing
+  # to copy — the artifact is the checkout.
+  #
+  # Requires the repository's Pages source to be set to "GitHub Actions"
+  # (Settings > Pages > Build and deployment > Source). Until that is done this
+  # job fails at configure-pages; it runs only on push to main, so a PR is never
+  # blocked by it.
+  pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+    # One deployment at a time, and never cancel one midway: a cancelled
+    # deployment can leave the live site on the previous commit with no warning.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/configure-pages@v5
+
+      # Uploads the whole checkout. The action already excludes .git and
+      # .github; src/, test/ and docs/ do get published, which is intended —
+      # the reference sheet links straight at them.
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

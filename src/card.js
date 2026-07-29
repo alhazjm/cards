@@ -1,0 +1,225 @@
+/**
+ * Tile composition — turning `{ band, base, motif }` into ready-to-use CSS.
+ *
+ * A muted tile is four stacked layers, and the order is load-bearing:
+ *
+ *   1. root     the base colour, flat, plus the radius/shadow
+ *   2. crest    the motif, pinned to the trailing 44%, masked so it fades in
+ *               from the right and down across the header row (rule 04)
+ *   3. wash     a left-to-right gradient of the tile's *own base colour*,
+ *               opaque across the text column and gone by 74%. This is what
+ *               lets the crest run at 150% without ever touching type.
+ *   4. content  the text, on top of the wash
+ *
+ * Two ways to consume it:
+ *   - `cardCssVars()` + `css/cards.css` — class-based, best for plain HTML and
+ *     for a single-file page that cannot run a build step.
+ *   - `cardStyles()` — inline style strings, best inside a framework.
+ */
+
+import { motifImage, motifSize } from './motifs.js';
+import { tokensFor } from './tokens.js';
+
+/**
+ * Fixed geometry. These numbers are a coupled set, not independent knobs: the
+ * crest width and the wash's 50%/74% stops are chosen together so that pattern
+ * and type provably never overlap. Change one and you must re-check the other,
+ * and re-run the contrast suite.
+ *
+ * The tile is drawn at the ID-1 ratio (85.60 x 53.98 mm = 1.586), the physical
+ * proportion of a real payment card. With only a name and a digit group on it,
+ * a content-sized box reads as a generic panel; the card ratio is what makes it
+ * read as a card without any skeuomorphic decoration.
+ */
+export const GEOMETRY = {
+  radius: '16px',
+  aspect: '1.586',
+  padding: '14px 16px',
+  crestWidth: '44%',
+  // How far text may run before it would leave the washed column. Kept here
+  // and in css/cards.css; test/card.test.js asserts the two agree.
+  textColumn: '74%',
+  crestMask:
+    'linear-gradient(90deg,transparent 0,#000 48%),linear-gradient(180deg,transparent 0,#000 36%)',
+  washStops: '0 50%',
+  washEnd: '74%',
+  shadow:
+    '0 1px 2px oklch(0.4 0.03 258 / .12),0 10px 24px -15px oklch(0.4 0.03 258 / .3)',
+};
+
+const COLOR_FN = /^\s*(oklch|oklab|lch|lab|rgba?|hsla?|hwb|color)\((.*)\)\s*$/i;
+
+/**
+ * Produce a fully-transparent version of a colour that keeps its hue.
+ *
+ * Why not just `transparent`? `transparent` is transparent *black*. A gradient
+ * running from a colour to transparent black used to interpolate through grey
+ * and leave a dirty fringe across the middle of the tile. Fading to the base's
+ * own `... / 0` keeps the ramp clean everywhere, including in browsers that do
+ * not premultiply gradient interpolation.
+ *
+ * @param {string} color Any CSS colour. Function forms and hex are handled
+ *   exactly; anything else falls back to `transparent` with the caveat above.
+ * @returns {string} The same colour at alpha 0.
+ */
+export function toTransparent(color) {
+  const str = String(color).trim();
+
+  const fn = COLOR_FN.exec(str);
+  if (fn) {
+    const [, name, args] = fn;
+    // Drop any existing alpha, then re-add it as zero. Handles both the
+    // `oklch(L C H)` and the `oklch(L C H / .5)` spellings, and the legacy
+    // comma form `rgba(r,g,b,a)`.
+    const slash = args.split('/');
+    if (slash.length > 1) return `${name}(${slash[0].trim()} / 0)`;
+    if (/^(rgba|hsla)$/i.test(name) && args.split(',').length === 4) {
+      return `${name}(${args.split(',').slice(0, 3).join(',')},0)`;
+    }
+    return `${name}(${args.trim()} / 0)`;
+  }
+
+  if (/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(str)) {
+    const hex = str.slice(1);
+    if (hex.length === 3 || hex.length === 4) return `#${hex.slice(0, 3)}0`;
+    return `#${hex.slice(0, 6)}00`;
+  }
+
+  return 'transparent';
+}
+
+/**
+ * Normalise whatever the caller passed as a card into the three values the
+ * system actually needs. Missing or unknown values degrade rather than throw —
+ * an unknown motif renders `plain`, an unknown band renders `paper`.
+ *
+ * @param {{band?: string, base?: string, motif?: string}} card
+ */
+function normalise(card) {
+  const band = card && card.band === 'ink' ? 'ink' : 'paper';
+  const base = (card && card.base) || (band === 'ink' ? 'oklch(0.272 0.006 250)' : 'oklch(0.955 0.005 250)');
+  const motif = (card && card.motif) || 'plain';
+  return { band, base, motif };
+}
+
+/**
+ * @typedef {object} MutedCardOptions
+ * @property {number} [motifStrength=1.5] Alpha multiplier for the motif,
+ *   clamped to [0, 1.8]. 1.5 is the shipped default; 0 hides the motif.
+ * @property {number} [scrim=1] Opacity of the wash layer, 0-1. Below ~0.6 the
+ *   motif starts to creep under the text column — the control exists to *see*
+ *   why the wash is there, not because turning it down is safe.
+ */
+
+/**
+ * CSS custom properties for one card. Pair with `css/cards.css`.
+ *
+ * @param {{band: string, base: string, motif: string}} card
+ * @param {MutedCardOptions} [options]
+ * @returns {Record<string, string>} Custom-property name -> value.
+ */
+export function cardCssVars(card, options = {}) {
+  const { band, base, motif } = normalise(card);
+  const { motifStrength = 1.5, scrim = 1 } = options;
+  const t = tokensFor(band);
+
+  return {
+    '--mc-base': base,
+    '--mc-base-fade': toTransparent(base),
+    '--mc-motif': motifImage(motif, band, motifStrength),
+    '--mc-motif-size': motifSize(motif),
+    '--mc-scrim': String(Math.min(1, Math.max(0, scrim))),
+    // Used by the shipped tile.
+    '--mc-t-title': t.title,
+    '--mc-t-detail': t.detail,
+    // Available for content you add. Emitted unconditionally so that an app
+    // extending the tile never has to reach back into the JS for a safe value.
+    '--mc-t-strong': t.strong,
+    '--mc-t-muted': t.muted,
+    '--mc-t-faint': t.faint,
+    '--mc-bar-track': t.barTrack,
+    '--mc-bar-fill': t.barFill,
+  };
+}
+
+/**
+ * The same thing as a `style="..."` string, for the common case of setting it
+ * on one element.
+ *
+ * @param {{band: string, base: string, motif: string}} card
+ * @param {MutedCardOptions} [options]
+ * @returns {string}
+ */
+export function cardCssText(card, options) {
+  const vars = cardCssVars(card, options);
+  return Object.keys(vars)
+    .map((k) => `${k}:${vars[k]}`)
+    .join(';');
+}
+
+/**
+ * Per-layer inline style strings, for renderers that do not want a stylesheet.
+ * The four values map onto the four layers described at the top of this file.
+ *
+ * @param {{band: string, base: string, motif: string}} card
+ * @param {MutedCardOptions} [options]
+ * @returns {{band: string, base: string, tokens: object, root: string, crest: string, wash: string, content: string}}
+ */
+export function cardStyles(card, options = {}) {
+  const { band, base, motif } = normalise(card);
+  const { motifStrength = 1.5, scrim = 1 } = options;
+  const t = tokensFor(band);
+  const g = GEOMETRY;
+  const fade = toTransparent(base);
+  const alpha = Math.min(1, Math.max(0, scrim));
+
+  return {
+    band,
+    base,
+    tokens: t,
+    root: [
+      'position:relative',
+      'overflow:hidden',
+      `border-radius:${g.radius}`,
+      `aspect-ratio:${g.aspect}`,
+      `box-shadow:${g.shadow}`,
+      `background:${base}`,
+    ].join(';'),
+    crest: [
+      'position:absolute',
+      'top:0',
+      'right:0',
+      'bottom:0',
+      `width:${g.crestWidth}`,
+      'pointer-events:none',
+      'background-repeat:repeat',
+      `-webkit-mask-image:${g.crestMask}`,
+      // WebKit's prefixed property predates `mask-composite` and spells the
+      // intersect operator `source-in`. Both lines are required: Safari reads
+      // the prefixed pair, everything current reads the unprefixed pair.
+      '-webkit-mask-composite:source-in',
+      `mask-image:${g.crestMask}`,
+      'mask-composite:intersect',
+      `background-image:${motifImage(motif, band, motifStrength)}`,
+      `background-size:${motifSize(motif)}`,
+    ].join(';'),
+    wash: [
+      'position:absolute',
+      'inset:0',
+      'pointer-events:none',
+      `background:linear-gradient(90deg,${base} ${g.washStops},${fade} ${g.washEnd})`,
+      `opacity:${alpha.toFixed(3)}`,
+    ].join(';'),
+    content: [
+      'position:relative',
+      'height:100%',
+      'box-sizing:border-box',
+      `padding:${g.padding}`,
+      'display:flex',
+      'flex-direction:column',
+      'justify-content:space-between',
+      'align-items:flex-start',
+      'gap:6px',
+    ].join(';'),
+  };
+}

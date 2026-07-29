@@ -1,0 +1,29 @@
+node_modules/
+
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+.env
+.env.*
+
+# `npm pack` output, which is easy to leave behind after checking what the
+# published tarball actually contains.
+*.tgz
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+.vscode/
+.idea/
+
+coverage/
+*.tsbuildinfo
+
+# dist/ is deliberately NOT ignored. It is committed on purpose: consumers have
+# no build step, and a page opened over file:// cannot load ESM, so the global
+# build has to be present in a fresh clone. CI rebuilds it and fails if the
+# committed copy differs. Do not "fix" this by ignoring dist/.
