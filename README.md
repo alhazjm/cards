@@ -238,6 +238,27 @@ If your tiles size to their content, set the fade and leave the rest alone:
 
 `--mc-crest-fade` (default `100%`, a no-op) is where the motif begins fading out vertically, so a short crest ends softly instead of cutting. You should not need to restate `mask-image` to get this — if you find yourself copying the mask to change the crest, that is a bug in this library, not in your CSS.
 
+### Tiles that are not the reference width
+
+Nine families repeat at a pitch fixed in **px** (`ripple` every 14px, `dotline` every 6px) inside an envelope sized in **percentages**. The envelope scales with the crest box; the pitch does not. So the number of marks across a tile is proportional to its width:
+
+| `ripple` rings across the crest | 160px | 238px | 320px |
+| --- | --- | --- | --- |
+| default (`motifScale: 1`) | 7.2 | 10.7 | 14.4 |
+| `motifScale: width / 238` | 10.7 | 10.7 | 10.7 |
+
+Same CSS, different design: a small tile reads sparser and chunkier than the reference sheet, because the marks keep their absolute size while the tile shrinks around them. That is not automatically wrong — a fixed pitch is what you want from a texture, the way a hairline stays 1px — but it does mean that at another tile size you silently get something other than what the sheet shows.
+
+To hold the sheet's proportions, pass the ratio:
+
+```js
+cardCssVars(card, { motifScale: tileWidth / MOTIF_REFERENCE_WIDTH })  // reference is 238
+```
+
+It multiplies every px length — mark widths and pitches together, plus the tile size of the two genuinely tiled families — so the family changes size without changing character. `motifScale: 1` is byte-identical to omitting it.
+
+It is opt-in rather than automatic because it has a floor: much below about `0.6` the thinnest marks drop under a physical pixel and moiré, which looks worse than a slightly sparse motif. Degrees and percentages are left alone, being proportional to the box already.
+
 | `src/catalog.js` | Purpose |
 | --- | --- |
 | `CARDS` | The 47 example records. |

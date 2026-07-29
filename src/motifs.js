@@ -48,6 +48,45 @@ export const MOTIFS = [
 export const BANDS = ['ink', 'paper'];
 
 /**
+ * The tile width the library is drawn for, in px.
+ *
+ * Nine families repeat at a pitch fixed in px (`ripple` every 14px, `dotline`
+ * every 6px, and so on) inside an envelope sized in percentages. The envelope
+ * therefore scales with the crest box and the pitch does not, so the number of
+ * marks across the crest is proportional to tile width — a `ripple` tile shows
+ * about 7 rings at 160px and about 14 at 320px. Same CSS, different character:
+ * smaller tiles read sparser and chunkier than the reference sheet, because
+ * the marks keep their absolute size while the tile shrinks around them.
+ *
+ * That is not automatically wrong — a fixed pitch is what you want from a
+ * texture, the same way a hairline stays 1px — but it does mean a consumer at
+ * a different tile size silently gets a different design. `motifImage`'s
+ * `scale` parameter is the way out: pass `yourTileWidth / MOTIF_REFERENCE_WIDTH`
+ * and the family keeps the exact proportions shown on the sheet.
+ *
+ * Scaling is opt-in rather than automatic because it has a floor: much below
+ * about 0.6 the thinnest marks fall under a physical pixel and moiré, which is
+ * worse than a slightly sparse motif.
+ */
+export const MOTIF_REFERENCE_WIDTH = 238;
+
+/**
+ * Multiply every px length in a CSS value.
+ *
+ * Applied to the whole generated string rather than to each authored literal,
+ * so a family cannot be added with a pitch that quietly ignores the scale.
+ * Deliberately only touches px: the conic families are authored in degrees and
+ * the envelopes in percentages, and both are already proportional to the box.
+ * `chevron` carries no px at all — it is an SVG in its own coordinate space,
+ * and scales via `motifSize` instead.
+ */
+function scalePx(css, scale) {
+  const s = Number(scale);
+  if (!Number.isFinite(s) || s === 1 || s <= 0) return css;
+  return css.replace(/([\d.]+)px/g, (_, n) => `${+(parseFloat(n) * s).toFixed(4)}px`);
+}
+
+/**
  * Build the `background-image` for one motif family.
  *
  * @param {string} kind    A family id from `MOTIFS`. Anything unknown falls
@@ -57,9 +96,13 @@ export const BANDS = ['ink', 'paper'];
  * @param {number} [strength=1.5]  Alpha multiplier. Clamped to [0, 1.8]. At
  *                         the 1.5 default the authored 3-11% alphas render at
  *                         4.5-16.5%; at the 1.8 ceiling, at most 19.8%.
+ * @param {number} [scale=1]  Multiplies every px length in the result — both
+ *                         mark widths and repeat pitches, so the family keeps
+ *                         its exact character and only changes size. See
+ *                         `MOTIF_REFERENCE_WIDTH` for why you might want this.
  * @returns {string} A CSS `background-image` value.
  */
-export function motifImage(kind, band, strength = 1.5) {
+export function motifImage(kind, band, strength = 1.5, scale = 1) {
   const k = Math.min(1.8, Math.max(0, Number(strength) || 0));
 
   // Every gradient mark in the library goes through this helper. `chevron` is
@@ -72,6 +115,11 @@ export function motifImage(kind, band, strength = 1.5) {
       ? `rgba(255,255,255,${+(a * k).toFixed(4)})`
       : `rgba(15,20,32,${+(a * k).toFixed(4)})`;
 
+  return scalePx(paintFamily(kind, band, c, k), scale);
+}
+
+/** The switch, unscaled. Split out so `motifImage` can post-process it. */
+function paintFamily(kind, band, c, k) {
   switch (kind) {
     case 'facet':
       return `conic-gradient(from 196deg at 24% 30%,${c(0.075)} 0 40deg,transparent 40deg 92deg,${c(0.042)} 92deg 148deg,transparent 148deg),conic-gradient(from 14deg at 44% 68%,${c(0.055)} 0 28deg,transparent 28deg 74deg,${c(0.075)} 74deg 118deg,transparent 118deg),linear-gradient(112deg,${c(0.04)} 0 16%,transparent 16% 33%,${c(0.058)} 33% 40%,transparent 40%)`;
@@ -136,9 +184,12 @@ export function motifImage(kind, band, strength = 1.5) {
  * @param {string} kind A family id from `MOTIFS`.
  * @returns {string} A CSS `background-size` value.
  */
-export function motifSize(kind) {
-  if (kind === 'dotgrid') return '11px 11px';
-  if (kind === 'chevron') return '22px 15px';
+export function motifSize(kind, scale = 1) {
+  // These two are the genuinely tiled families, so their tile size is their
+  // pitch — it has to move with `scale` exactly like the gradient pitches do,
+  // or a scaled dotgrid would have resized dots on an unchanged lattice.
+  if (kind === 'dotgrid') return scalePx('11px 11px', scale);
+  if (kind === 'chevron') return scalePx('22px 15px', scale);
   return 'auto';
 }
 

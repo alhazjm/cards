@@ -21,17 +21,6 @@ import { motifImage, motifSize } from './motifs.js';
 import { tokensFor } from './tokens.js';
 
 /**
- * Fixed geometry. These numbers are a coupled set, not independent knobs: the
- * crest width and the wash's 50%/74% stops are chosen together so that pattern
- * and type provably never overlap. Change one and you must re-check the other,
- * and re-run the contrast suite.
- *
- * The tile is drawn at the ID-1 ratio (85.60 x 53.98 mm = 1.586), the physical
- * proportion of a real payment card. With only a name and a digit group on it,
- * a content-sized box reads as a generic panel; the card ratio is what makes it
- * read as a card without any skeuomorphic decoration.
- */
-/**
  * The crest mask, as a function of where the bottom fade begins.
  *
  * Two gradients, intersected: one fades the motif in from the right, the other
@@ -49,6 +38,17 @@ export function crestMaskFor(fade = '100%') {
   );
 }
 
+/**
+ * Fixed geometry. These numbers are a coupled set, not independent knobs: the
+ * crest width, the wash's 50%/74% stops, the mask stops and the text column
+ * were chosen together so that pattern and type provably never overlap. Change
+ * one and you must re-check the others and re-run the contrast suite.
+ *
+ * The tile is drawn at the ID-1 ratio (85.60 x 53.98 mm = 1.586), the physical
+ * proportion of a real payment card. With only a name and a digit group on it,
+ * a content-sized box reads as a generic panel; the card ratio is what makes it
+ * read as a card without any skeuomorphic decoration.
+ */
 export const GEOMETRY = {
   radius: '16px',
   aspect: '1.586',
@@ -146,6 +146,11 @@ function normalise(card) {
  * @property {number} [scrim=1] Opacity of the wash layer, 0-1. Below ~0.6 the
  *   motif starts to creep under the text column — the control exists to *see*
  *   why the wash is there, not because turning it down is safe.
+ * @property {number} [motifScale=1] Multiplies every px length in the motif.
+ *   Nine families repeat at a px pitch inside a percentage envelope, so their
+ *   mark count follows tile width and a small tile reads sparser than the
+ *   reference sheet. Pass `tileWidth / MOTIF_REFERENCE_WIDTH` to hold the
+ *   sheet's proportions at any size. See `MOTIF_REFERENCE_WIDTH`.
  */
 
 /**
@@ -157,14 +162,14 @@ function normalise(card) {
  */
 export function cardCssVars(card, options = {}) {
   const { band, base, motif } = normalise(card);
-  const { motifStrength = 1.5, scrim = 1 } = options;
+  const { motifStrength = 1.5, scrim = 1, motifScale = 1 } = options;
   const t = tokensFor(band);
 
   return {
     '--mc-base': base,
     '--mc-base-fade': toTransparent(base),
-    '--mc-motif': motifImage(motif, band, motifStrength),
-    '--mc-motif-size': motifSize(motif),
+    '--mc-motif': motifImage(motif, band, motifStrength, motifScale),
+    '--mc-motif-size': motifSize(motif, motifScale),
     '--mc-scrim': String(Math.min(1, Math.max(0, scrim))),
     // Used by the shipped tile.
     '--mc-t-title': t.title,
@@ -204,7 +209,12 @@ export function cardCssText(card, options) {
  */
 export function cardStyles(card, options = {}) {
   const { band, base, motif } = normalise(card);
-  const { motifStrength = 1.5, scrim = 1, crestFade = GEOMETRY.crestFade } = options;
+  const {
+    motifStrength = 1.5,
+    scrim = 1,
+    motifScale = 1,
+    crestFade = GEOMETRY.crestFade,
+  } = options;
   const t = tokensFor(band);
   const g = GEOMETRY;
   const fade = toTransparent(base);
@@ -241,8 +251,8 @@ export function cardStyles(card, options = {}) {
       '-webkit-mask-composite:source-in',
       `mask-image:${mask}`,
       'mask-composite:intersect',
-      `background-image:${motifImage(motif, band, motifStrength)}`,
-      `background-size:${motifSize(motif)}`,
+      `background-image:${motifImage(motif, band, motifStrength, motifScale)}`,
+      `background-size:${motifSize(motif, motifScale)}`,
     ].join(';'),
     wash: [
       'position:absolute',

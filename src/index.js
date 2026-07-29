@@ -7,7 +7,14 @@
  * Zero dependencies, no build step, works from a plain <script> tag.
  */
 
-export { MOTIFS, BANDS, MOTIF_FAMILIES, motifImage, motifSize } from './motifs.js';
+export {
+  MOTIFS,
+  BANDS,
+  MOTIF_FAMILIES,
+  MOTIF_REFERENCE_WIDTH,
+  motifImage,
+  motifSize,
+} from './motifs.js';
 export {
   INK,
   PAPER,
@@ -43,4 +50,4 @@ export {
 } from './color.js';
 export { CONTRAST_FLOORS, validateCard, validateCatalog } from './validate.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';

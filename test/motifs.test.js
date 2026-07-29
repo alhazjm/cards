@@ -13,7 +13,14 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MOTIFS, BANDS, MOTIF_FAMILIES, motifImage, motifSize } from '../src/motifs.js';
+import {
+  MOTIFS,
+  BANDS,
+  MOTIF_FAMILIES,
+  MOTIF_REFERENCE_WIDTH,
+  motifImage,
+  motifSize,
+} from '../src/motifs.js';
 
 /** The only two mark colours the system permits, as "r,g,b" triplets. */
 const INK_MARK = '255,255,255';
@@ -325,5 +332,94 @@ describe('the chevron data URL', () => {
   test('its stroke colour matches the band mark used by every other family', () => {
     assert.equal(paint('chevron', 'ink', 1).colours[0], INK_MARK);
     assert.equal(paint('chevron', 'paper', 1).colours[0], PAPER_MARK);
+  });
+});
+
+/*
+ * Rule 03 fixes how LOUD a motif is. It says nothing about how DENSE one is,
+ * and that turned out to matter: nine families repeat at a pitch fixed in px
+ * inside an envelope sized in percentages, so the envelope scales with the
+ * crest box and the pitch does not. The mark count across a tile is therefore
+ * proportional to tile width — `ripple` draws about 7 rings at a 160px tile
+ * and about 14 at 320px. Same CSS, different design. `scale` is the way to
+ * hold the sheet's proportions at another size, and these tests pin that it
+ * scales EVERYTHING (so character is preserved) and that it is inert at 1
+ * (so nobody's existing render moves).
+ */
+describe('motif scale', () => {
+  const PX = /([\d.]+)px/g;
+  const pxOf = (s) => [...s.matchAll(PX)].map((m) => parseFloat(m[1]));
+
+  test('scale 1 is byte-identical to no scale at all', () => {
+    for (const kind of MOTIFS) {
+      for (const band of ['ink', 'paper']) {
+        assert.equal(
+          motifImage(kind, band, 1.5, 1),
+          motifImage(kind, band, 1.5),
+          `${kind}/${band} moved at scale 1`
+        );
+        assert.equal(motifSize(kind, 1), motifSize(kind), `${kind} size moved at scale 1`);
+      }
+    }
+  });
+
+  test('scale multiplies every px length, in every family that has one', () => {
+    let familiesWithPx = 0;
+    for (const kind of MOTIFS) {
+      const base = pxOf(motifImage(kind, 'ink', 1.5, 1));
+      if (!base.length) continue;
+      familiesWithPx += 1;
+      const doubled = pxOf(motifImage(kind, 'ink', 1.5, 2));
+      assert.equal(doubled.length, base.length, `${kind}: px count changed under scale`);
+      base.forEach((v, i) => {
+        assert.ok(
+          Math.abs(doubled[i] - v * 2) < 1e-6,
+          `${kind}: px #${i} was ${v}, expected ${v * 2} at scale 2, got ${doubled[i]}`
+        );
+      });
+    }
+    // The count is the point: if a family is re-authored with a px pitch and
+    // the scaler stops covering it, this drops and the test says so.
+    assert.equal(familiesWithPx, 10, 'the set of px-bearing families changed');
+  });
+
+  test('the tiled families scale their tile size too', () => {
+    // A scaled dotgrid with an unscaled 11px lattice would be resized dots on
+    // an unchanged grid — the one way to scale it and still change its design.
+    assert.equal(motifSize('dotgrid', 2), '22px 22px');
+    assert.equal(motifSize('chevron', 0.5), '11px 7.5px');
+    assert.equal(motifSize('ripple', 2), 'auto', 'untiled families stay auto');
+  });
+
+  test('alpha is untouched by scale — density and loudness are separate knobs', () => {
+    const a = motifImage('ripple', 'ink', 1.5, 1).match(/rgba\([^)]*?,([\d.]+)\)/)[1];
+    const b = motifImage('ripple', 'ink', 1.5, 3).match(/rgba\([^)]*?,([\d.]+)\)/)[1];
+    assert.equal(a, b);
+  });
+
+  test('degrees and percentages are left alone, being proportional already', () => {
+    // converge is pure conic: angular, so it cannot drift with box size.
+    assert.equal(motifImage('converge', 'ink', 1.5, 4), motifImage('converge', 'ink', 1.5, 1));
+    // sheen is pure percentage stops.
+    assert.equal(motifImage('sheen', 'ink', 1.5, 4), motifImage('sheen', 'ink', 1.5, 1));
+  });
+
+  test('a nonsense scale degrades to unscaled rather than emitting NaNpx', () => {
+    for (const bad of [0, -2, NaN, undefined, null, 'wide']) {
+      const out = motifImage('ripple', 'ink', 1.5, bad);
+      assert.ok(!out.includes('NaN'), `scale ${String(bad)} produced NaN`);
+      assert.equal(out, motifImage('ripple', 'ink', 1.5, 1));
+    }
+  });
+
+  test('MOTIF_REFERENCE_WIDTH is the documented recipe denominator', () => {
+    assert.equal(MOTIF_REFERENCE_WIDTH, 238);
+    // The recipe in the README: scale = tileWidth / MOTIF_REFERENCE_WIDTH.
+    // At half the reference width the pitch must halve, so the mark count
+    // across the crest is unchanged — which is the whole point.
+    const half = 119 / MOTIF_REFERENCE_WIDTH;
+    const ref = pxOf(motifImage('ripple', 'ink', 1.5, 1));
+    const got = pxOf(motifImage('ripple', 'ink', 1.5, half));
+    ref.forEach((v, i) => assert.ok(Math.abs(got[i] - v * 0.5) < 1e-6));
   });
 });

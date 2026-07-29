@@ -1,5 +1,5 @@
 /*!
- * The Muted Card System (@alhazjm/cards) v1.1.0 — global build
+ * The Muted Card System (@alhazjm/cards) v1.2.0 — global build
  * MIT licensed. https://github.com/alhazjm/cards
  *
  * GENERATED FILE — do not edit. Rebuild with `npm run build`.
@@ -248,6 +248,45 @@ const MOTIFS = [
 const BANDS = ['ink', 'paper'];
 
 /**
+ * The tile width the library is drawn for, in px.
+ *
+ * Nine families repeat at a pitch fixed in px (`ripple` every 14px, `dotline`
+ * every 6px, and so on) inside an envelope sized in percentages. The envelope
+ * therefore scales with the crest box and the pitch does not, so the number of
+ * marks across the crest is proportional to tile width — a `ripple` tile shows
+ * about 7 rings at 160px and about 14 at 320px. Same CSS, different character:
+ * smaller tiles read sparser and chunkier than the reference sheet, because
+ * the marks keep their absolute size while the tile shrinks around them.
+ *
+ * That is not automatically wrong — a fixed pitch is what you want from a
+ * texture, the same way a hairline stays 1px — but it does mean a consumer at
+ * a different tile size silently gets a different design. `motifImage`'s
+ * `scale` parameter is the way out: pass `yourTileWidth / MOTIF_REFERENCE_WIDTH`
+ * and the family keeps the exact proportions shown on the sheet.
+ *
+ * Scaling is opt-in rather than automatic because it has a floor: much below
+ * about 0.6 the thinnest marks fall under a physical pixel and moiré, which is
+ * worse than a slightly sparse motif.
+ */
+const MOTIF_REFERENCE_WIDTH = 238;
+
+/**
+ * Multiply every px length in a CSS value.
+ *
+ * Applied to the whole generated string rather than to each authored literal,
+ * so a family cannot be added with a pitch that quietly ignores the scale.
+ * Deliberately only touches px: the conic families are authored in degrees and
+ * the envelopes in percentages, and both are already proportional to the box.
+ * `chevron` carries no px at all — it is an SVG in its own coordinate space,
+ * and scales via `motifSize` instead.
+ */
+function scalePx(css, scale) {
+  const s = Number(scale);
+  if (!Number.isFinite(s) || s === 1 || s <= 0) return css;
+  return css.replace(/([\d.]+)px/g, (_, n) => `${+(parseFloat(n) * s).toFixed(4)}px`);
+}
+
+/**
  * Build the `background-image` for one motif family.
  *
  * @param {string} kind    A family id from `MOTIFS`. Anything unknown falls
@@ -257,9 +296,13 @@ const BANDS = ['ink', 'paper'];
  * @param {number} [strength=1.5]  Alpha multiplier. Clamped to [0, 1.8]. At
  *                         the 1.5 default the authored 3-11% alphas render at
  *                         4.5-16.5%; at the 1.8 ceiling, at most 19.8%.
+ * @param {number} [scale=1]  Multiplies every px length in the result — both
+ *                         mark widths and repeat pitches, so the family keeps
+ *                         its exact character and only changes size. See
+ *                         `MOTIF_REFERENCE_WIDTH` for why you might want this.
  * @returns {string} A CSS `background-image` value.
  */
-function motifImage(kind, band, strength = 1.5) {
+function motifImage(kind, band, strength = 1.5, scale = 1) {
   const k = Math.min(1.8, Math.max(0, Number(strength) || 0));
 
   // Every gradient mark in the library goes through this helper. `chevron` is
@@ -272,6 +315,11 @@ function motifImage(kind, band, strength = 1.5) {
       ? `rgba(255,255,255,${+(a * k).toFixed(4)})`
       : `rgba(15,20,32,${+(a * k).toFixed(4)})`;
 
+  return scalePx(paintFamily(kind, band, c, k), scale);
+}
+
+/** The switch, unscaled. Split out so `motifImage` can post-process it. */
+function paintFamily(kind, band, c, k) {
   switch (kind) {
     case 'facet':
       return `conic-gradient(from 196deg at 24% 30%,${c(0.075)} 0 40deg,transparent 40deg 92deg,${c(0.042)} 92deg 148deg,transparent 148deg),conic-gradient(from 14deg at 44% 68%,${c(0.055)} 0 28deg,transparent 28deg 74deg,${c(0.075)} 74deg 118deg,transparent 118deg),linear-gradient(112deg,${c(0.04)} 0 16%,transparent 16% 33%,${c(0.058)} 33% 40%,transparent 40%)`;
@@ -336,9 +384,12 @@ function motifImage(kind, band, strength = 1.5) {
  * @param {string} kind A family id from `MOTIFS`.
  * @returns {string} A CSS `background-size` value.
  */
-function motifSize(kind) {
-  if (kind === 'dotgrid') return '11px 11px';
-  if (kind === 'chevron') return '22px 15px';
+function motifSize(kind, scale = 1) {
+  // These two are the genuinely tiled families, so their tile size is their
+  // pitch — it has to move with `scale` exactly like the gradient pitches do,
+  // or a scaled dotgrid would have resized dots on an unchanged lattice.
+  if (kind === 'dotgrid') return scalePx('11px 11px', scale);
+  if (kind === 'chevron') return scalePx('22px 15px', scale);
   return 'auto';
 }
 
@@ -639,19 +690,6 @@ function cardsByGroup() {
  *     for a single-file page that cannot run a build step.
  *   - `cardStyles()` — inline style strings, best inside a framework.
  */
-
-
-/**
- * Fixed geometry. These numbers are a coupled set, not independent knobs: the
- * crest width and the wash's 50%/74% stops are chosen together so that pattern
- * and type provably never overlap. Change one and you must re-check the other,
- * and re-run the contrast suite.
- *
- * The tile is drawn at the ID-1 ratio (85.60 x 53.98 mm = 1.586), the physical
- * proportion of a real payment card. With only a name and a digit group on it,
- * a content-sized box reads as a generic panel; the card ratio is what makes it
- * read as a card without any skeuomorphic decoration.
- */
 /**
  * The crest mask, as a function of where the bottom fade begins.
  *
@@ -670,6 +708,17 @@ function crestMaskFor(fade = '100%') {
   );
 }
 
+/**
+ * Fixed geometry. These numbers are a coupled set, not independent knobs: the
+ * crest width, the wash's 50%/74% stops, the mask stops and the text column
+ * were chosen together so that pattern and type provably never overlap. Change
+ * one and you must re-check the others and re-run the contrast suite.
+ *
+ * The tile is drawn at the ID-1 ratio (85.60 x 53.98 mm = 1.586), the physical
+ * proportion of a real payment card. With only a name and a digit group on it,
+ * a content-sized box reads as a generic panel; the card ratio is what makes it
+ * read as a card without any skeuomorphic decoration.
+ */
 const GEOMETRY = {
   radius: '16px',
   aspect: '1.586',
@@ -767,6 +816,11 @@ function normalise(card) {
  * @property {number} [scrim=1] Opacity of the wash layer, 0-1. Below ~0.6 the
  *   motif starts to creep under the text column — the control exists to *see*
  *   why the wash is there, not because turning it down is safe.
+ * @property {number} [motifScale=1] Multiplies every px length in the motif.
+ *   Nine families repeat at a px pitch inside a percentage envelope, so their
+ *   mark count follows tile width and a small tile reads sparser than the
+ *   reference sheet. Pass `tileWidth / MOTIF_REFERENCE_WIDTH` to hold the
+ *   sheet's proportions at any size. See `MOTIF_REFERENCE_WIDTH`.
  */
 
 /**
@@ -778,14 +832,14 @@ function normalise(card) {
  */
 function cardCssVars(card, options = {}) {
   const { band, base, motif } = normalise(card);
-  const { motifStrength = 1.5, scrim = 1 } = options;
+  const { motifStrength = 1.5, scrim = 1, motifScale = 1 } = options;
   const t = tokensFor(band);
 
   return {
     '--mc-base': base,
     '--mc-base-fade': toTransparent(base),
-    '--mc-motif': motifImage(motif, band, motifStrength),
-    '--mc-motif-size': motifSize(motif),
+    '--mc-motif': motifImage(motif, band, motifStrength, motifScale),
+    '--mc-motif-size': motifSize(motif, motifScale),
     '--mc-scrim': String(Math.min(1, Math.max(0, scrim))),
     // Used by the shipped tile.
     '--mc-t-title': t.title,
@@ -825,7 +879,12 @@ function cardCssText(card, options) {
  */
 function cardStyles(card, options = {}) {
   const { band, base, motif } = normalise(card);
-  const { motifStrength = 1.5, scrim = 1, crestFade = GEOMETRY.crestFade } = options;
+  const {
+    motifStrength = 1.5,
+    scrim = 1,
+    motifScale = 1,
+    crestFade = GEOMETRY.crestFade,
+  } = options;
   const t = tokensFor(band);
   const g = GEOMETRY;
   const fade = toTransparent(base);
@@ -862,8 +921,8 @@ function cardStyles(card, options = {}) {
       '-webkit-mask-composite:source-in',
       `mask-image:${mask}`,
       'mask-composite:intersect',
-      `background-image:${motifImage(motif, band, motifStrength)}`,
-      `background-size:${motifSize(motif)}`,
+      `background-image:${motifImage(motif, band, motifStrength, motifScale)}`,
+      `background-size:${motifSize(motif, motifScale)}`,
     ].join(';'),
     wash: [
       'position:absolute',
@@ -1034,7 +1093,7 @@ function validateCatalog(cards) {
   return { ok: errors.length === 0, errors, warnings };
 }
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
 
   const MutedCardSystem = {
     ACHROMATIC_CHROMA,
@@ -1049,6 +1108,7 @@ function validateCatalog(cards) {
     MAX_CHROMA,
     MOTIFS,
     MOTIF_FAMILIES,
+    MOTIF_REFERENCE_WIDTH,
     PAPER,
     ROLES,
     TWIN_GROUPS,

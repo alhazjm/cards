@@ -230,6 +230,25 @@ the designed proportion that stops short — `crestFade` (`--mc-crest-fade`, def
 one that overflows and is cropped by the card's own `overflow: hidden`. Cropped or
 faded, never deformed.
 
+### Density is a separate axis from loudness
+
+Rule 03 fixes how *loud* a motif is. It says nothing about how *dense* one is, and
+those come apart. Nine families repeat at a pitch fixed in px inside an envelope
+sized in percentages — `ripple` every 14px, `guilloche` every 8px, `dotline` every
+6px. The envelope scales with the crest box; the pitch does not. So the mark count
+across a tile is proportional to tile width: `ripple` draws about 7 rings at 160px
+and about 14 at 320px, from identical CSS.
+
+Nothing about that violates a rule, and contrast is untouched — the alphas are
+bounded regardless. But it means a consumer at a different tile size gets a
+different design from the one on this sheet, without any warning that they have.
+`motifScale` closes it: pass `tileWidth / MOTIF_REFERENCE_WIDTH` (238) and every px
+length scales together, so the family changes size without changing character.
+
+It is opt-in, for a real reason. Scaling below roughly 0.6 pushes the thinnest
+marks — 1px at `ripple` and `guilloche`, 1.2px at `dotline` — under a physical
+pixel, where they alias into moiré. A slightly sparse motif is the better failure.
+
 **Why they are coupled.** Widen the crest to 55% and its left edge moves to 45%, inside
 the wash's opaque column — nothing visibly breaks, but the double guarantee silently
 collapses into a single one that depends on the scrim being 1. Move the wash's end stop
