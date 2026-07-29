@@ -40,6 +40,10 @@ Over half the set — 25 of the 47 — is black, silver, charcoal or a near-neut
 
 ## The motif library
 
+![The 23 motif families, each rendered as a rounded swatch over the muted base colour it is most often used with, captioned with what it draws and which cards use it. Top row: low-poly planes, hard diagonals, concentric arcs, engraved fine line, disc cluster, zigzag, topographic rings. Second row: vertical ribs, painted sweep, soft scatter, concentric spiral, embossed relief, oversized glyph mass, light rays. Third row: ornamental lace, dot lattice, dotted wave field, soft colour swirl, metallic sweep, converging lines, dotted outline. Last row: two-tone split, plain black.](docs/motif-library.png)
+
+*Generated from the library itself with `npm run shot` — it cannot drift from the code it documents. The [live sheet](https://alhazjm.github.io/cards/) is the current version, with a strength slider and the generated CSS for each family behind a copy button.*
+
 23 families, all pure CSS. Twenty-two are built entirely from `linear-gradient`, `radial-gradient`, `conic-gradient` and their `repeating-` variants; one — `chevron` — needs an inline SVG data URL, because a stroked polyline has no gradient equivalent. There are no image files and no font files in this repository.
 
 `motifImage(kind, band, strength = 1.5)` returns a `background-image` value. It builds one colour helper first — white on Ink, `rgb(15,20,32)` on Paper — multiplies each mark's base alpha by the clamped strength, and interpolates it into the gradient stack; `chevron`, having no gradient stop to colour, applies the same clamped multiplier to its SVG's `stroke-opacity` instead. `motifSize(kind)` returns the matching `background-size`; only `dotgrid` (`11px 11px`) and `chevron` (`22px 15px`) genuinely tile, everything else is drawn once across the crest box. An unknown `kind` falls back to `plain` rather than throwing.

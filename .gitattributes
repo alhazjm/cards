@@ -9,3 +9,6 @@ dist/cards.global.js linguist-generated=true
 
 # The reference sheet is the site, not a code sample.
 index.html linguist-documentation=true
+
+# PNGs are binary; keep git from applying the eol=lf normalisation above.
+*.png binary

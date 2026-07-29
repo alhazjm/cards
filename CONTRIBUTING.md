@@ -41,8 +41,17 @@ A family is four edits plus a test, and they must land in the same commit:
 3. Add the `MOTIF_FAMILIES` entry (`id`, `label`, `usedBy`, `band`, `swatchBase`). `label` says what
    the geometry draws, in plain words.
 4. If the family tiles rather than being drawn once across the crest, add its `background-size` to
-   `motifSize`.
+   `motifSize`. If it repeats at a pitch in px, check it still reads at another size — see
+   `MOTIF_REFERENCE_WIDTH` and the `motifScale` tests.
 5. Add a test.
+6. Run `npm run build` and `npm run shot`, and commit both outputs.
+
+`npm run shot` regenerates `docs/motif-library.png`, the grid the README opens with. It renders
+from `dist/cards.global.js` through a headless Chrome or Edge, so it cannot show something the
+library does not produce — but it is a committed file like `dist/`, so a new family is invisible in
+the README until you re-run it. Nothing enforces this: unlike the `dist/` check, CI has no browser,
+so the image is on the honour system. If you have no Chrome or Edge installed the script says so
+and exits cleanly, leaving the committed image alone.
 
 The suite cross-checks those three lists — `MOTIFS`, the `motifImage` switch, and
 `MOTIF_FAMILIES` — against each other: `MOTIF_FAMILIES` must cover exactly the same set of ids as

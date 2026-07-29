@@ -1,0 +1,88 @@
+<!doctype html>
+<!--
+  The source for docs/motif-library.png, rendered by `npm run shot`.
+
+  A purpose-built page rather than a crop of index.html: headless Chrome can
+  screenshot a viewport but not an element, so cropping to the motif grid would
+  mean pixel offsets that break the moment the page above it reflows. This page
+  contains only the grid, so the screenshot is the whole page and there is
+  nothing to crop.
+
+  It renders from dist/cards.global.js — the real library, same as everything
+  else — so the image cannot drift from the motifs it documents. If a family is
+  added, re-running the command picks it up with no edit here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/cards.css">
+<script src="../dist/cards.global.js"></script>
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0;
+    padding: 28px;
+    width: 1180px;
+    box-sizing: border-box;
+    background: oklch(0.976 0.006 258);
+    font-family: "Instrument Sans", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 18px 16px;
+  }
+  .sw {
+    position: relative;
+    height: 92px;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px oklch(0.2 0.02 258 / 0.1);
+  }
+  .sw > i {
+    position: absolute;
+    inset: 0;
+    display: block;
+    background-repeat: repeat;
+  }
+  .nm {
+    margin-top: 8px;
+    font: 600 11.5px/1.3 "Instrument Sans", sans-serif;
+    color: oklch(0.24 0.02 258);
+  }
+  .us {
+    margin-top: 2px;
+    font: 400 10.5px/1.4 "Instrument Sans", sans-serif;
+    color: oklch(0.55 0.014 258);
+  }
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<script>
+  var M = window.MutedCardSystem;
+  document.getElementById('grid').innerHTML = M.MOTIF_FAMILIES.map(function (f) {
+    // Rendered at the shipped default strength, in the band each family is
+    // documented in — so the image shows exactly what a consumer gets.
+    var img = M.motifImage(f.id, f.band, 1.5);
+    var size = M.motifSize(f.id);
+    return '<div>'
+      + '<div class="sw" style="background:' + f.swatchBase + ';">'
+      + '<i style="background-image:' + img + ';background-size:' + size + '"></i></div>'
+      + '<div class="nm">' + f.label + '</div>'
+      + '<div class="us">' + f.usedBy + '</div>'
+      + '</div>';
+  }).join('');
+  // The shot script reads this back with --dump-dom and uses it as the window
+  // height for the real capture, so the image is always cropped to the content.
+  // Hard-coding a height would need re-tuning every time a family is added or a
+  // caption wraps onto a second line — exactly the kind of silent drift the
+  // generated-image approach exists to avoid.
+  document.documentElement.dataset.ready = String(M.MOTIF_FAMILIES.length);
+  document.documentElement.dataset.height = String(Math.ceil(document.body.scrollHeight));
+</script>
+</body>
+</html>

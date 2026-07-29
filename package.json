@@ -51,6 +51,7 @@
     "test": "node --test",
     "build": "node scripts/build-global.mjs",
     "validate": "node scripts/validate-catalog.mjs",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm run build && npm test",
+    "shot": "node scripts/shot.mjs"
   }
 }
