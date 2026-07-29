@@ -32,8 +32,23 @@ const REEXPORT_RE = /^\s*export\s*\{[\s\S]*?\}\s*from\s*['"][^'"]+['"];?\s*$/gm;
 const collected = [];
 const exported = new Set();
 
+/**
+ * Read a source file with line endings normalised to LF.
+ *
+ * The build MUST be reproducible on any platform, because CI regenerates
+ * dist/ and fails the run if it differs from the committed copy. It is not
+ * reproducible if line endings leak in: the import-stripping regexes below are
+ * anchored with /m, and `\s*$` consumes a lone `\n` but leaves the `\r` of a
+ * CRLF file behind — so the same source produced output that differed by two
+ * blank lines between a Windows checkout and CI's Linux one. Normalising here
+ * means the concatenator only ever sees LF, whatever git handed us.
+ */
+function readSource(path) {
+  return readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+}
+
 for (const file of ORDER) {
-  const src = readFileSync(join(root, 'src', file), 'utf8');
+  const src = readSource(join(root, 'src', file));
 
   if (/export\s+default/.test(src)) {
     throw new Error(`build: ${file} uses a default export, which the concatenator cannot flatten`);
@@ -60,7 +75,7 @@ for (const file of ORDER) {
 
 // The version lives in src/index.js, which is a pure re-export barrel and so is
 // not concatenated. Read it across rather than hard-coding a second copy.
-const entry = readFileSync(join(root, 'src', 'index.js'), 'utf8');
+const entry = readSource(join(root, 'src', 'index.js'));
 const version = /export const VERSION = '([^']+)'/.exec(entry);
 if (!version) throw new Error('build: could not find VERSION in src/index.js');
 exported.add('VERSION');
