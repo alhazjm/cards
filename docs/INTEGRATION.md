@@ -230,6 +230,21 @@ height, and taller content is clipped by `overflow: hidden`. Trim what goes on
 the tile, or override `--mc-aspect` — supported, but a tile far off the card
 ratio stops reading as a card.
 
+If you do go content-height, add the crest fade as well:
+
+```css
+.card { --mc-aspect: auto; --mc-crest-fade: 72%; }
+```
+
+Since v1.1 the crest box is pinned to its own designed proportion
+(`--mc-crest-aspect`, `0.698` = `44% × 1.586`) rather than stretched to the
+tile, because each motif is painted once across that box with percentage
+geometry — so a taller box stretched the artwork with it, most visibly for the
+ring-based families. `--mc-crest-fade` only says where the now-shorter crest
+should fade out. You do **not** need to restate `mask-image` to get this; if you
+are copying the mask, you are working around a missing knob and it should be
+reported instead.
+
 ---
 
 ## 6. One thing to decide before adopting

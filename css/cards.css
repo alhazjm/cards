@@ -46,6 +46,25 @@
   --mc-padding: 14px 16px;
   --mc-crest-width: 44%;
   /*
+   * The crest box's own width/height ratio, and where its motif fades out.
+   *
+   * Every motif is painted ONCE across the crest box using percentage
+   * geometry, so the box's proportion IS the artwork's proportion — stretch
+   * the box and you stretch the drawing. On a card-ratio tile 0.44 x 1.586 =
+   * 0.698 is exactly the full height, so these defaults change nothing here.
+   *
+   * If your tiles are NOT the card ratio — content-height tiles are the usual
+   * case — you do not need to touch the mask. Set the fade and leave the rest:
+   *
+   *     .my-tile { --mc-aspect: auto; --mc-crest-fade: 72%; }
+   *
+   * The crest keeps its designed proportion either way: taller tiles get a
+   * short crest that fades out, shorter ones crop it via overflow. Deforming
+   * it is the one thing that cannot happen.
+   */
+  --mc-crest-aspect: 0.698;
+  --mc-crest-fade: 100%;
+  /*
    * How far text may run before it would leave the washed column. The wash is
    * flat to 50% and reaches zero at 74%; the crest's mask only starts opening
    * at 56%. Capping the name here is what makes "type never sits on an
@@ -81,19 +100,25 @@
   position: absolute;
   top: 0;
   right: 0;
-  bottom: 0;
+  /* Deliberately NOT bottom:0 — the box is pinned to its designed proportion
+     rather than stretched to the tile. There is no max-height either: on a
+     tile shorter than the card ratio the crest overflows and .mc-card's own
+     overflow:hidden crops it, which keeps the artwork undeformed. Clamping
+     the height instead would squash it, which is the bug this replaces. */
   width: var(--mc-crest-width);
+  height: auto;
+  aspect-ratio: var(--mc-crest-aspect);
   pointer-events: none;
   background-repeat: repeat;
   background-image: var(--mc-motif);
   background-size: var(--mc-motif-size);
   -webkit-mask-image:
     linear-gradient(90deg, transparent 0, #000 48%),
-    linear-gradient(180deg, transparent 0, #000 36%);
+    linear-gradient(180deg, transparent 0, #000 36%, #000 var(--mc-crest-fade), transparent);
   -webkit-mask-composite: source-in;
   mask-image:
     linear-gradient(90deg, transparent 0, #000 48%),
-    linear-gradient(180deg, transparent 0, #000 36%);
+    linear-gradient(180deg, transparent 0, #000 36%, #000 var(--mc-crest-fade), transparent);
   mask-composite: intersect;
 }
 

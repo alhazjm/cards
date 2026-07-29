@@ -16,7 +16,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-import { GEOMETRY, cardCssVars, cardCssText, cardStyles, toTransparent } from '../src/card.js';
+import {
+  GEOMETRY,
+  cardCssVars,
+  cardCssText,
+  cardStyles,
+  crestMaskFor,
+  toTransparent,
+} from '../src/card.js';
 import { motifImage, motifSize } from '../src/motifs.js';
 import { INK, PAPER } from '../src/tokens.js';
 
@@ -307,7 +314,11 @@ describe('degradation', () => {
  */
 describe('GEOMETRY agrees with css/cards.css', () => {
   const css = readFileSync(join(HERE, '..', 'css', 'cards.css'), 'utf8');
-  const min = css.replace(/\s+/g, '');
+  // Strip comments BEFORE squashing. Otherwise prose describing a declaration
+  // satisfies a guard looking for the declaration — this file's own comments
+  // mention `bottom:0` precisely to explain why it is gone, which is enough to
+  // make a naive check pass on a stylesheet that no longer has it.
+  const min = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, '');
   const squash = (s) => s.replace(/\s+/g, '');
 
   test('the crest width matches', () => {
@@ -319,7 +330,9 @@ describe('GEOMETRY agrees with css/cards.css', () => {
   });
 
   test('the crest mask stops match, in both spellings', () => {
-    const mask = squash(GEOMETRY.crestMask);
+    // The stylesheet parameterises the bottom fade as a custom property where
+    // the JS bakes in a literal, so compare against the same shape.
+    const mask = squash(crestMaskFor('var(--mc-crest-fade)'));
     assert.ok(min.includes(`-webkit-mask-image:${mask}`), 'prefixed mask stops differ from GEOMETRY');
     assert.ok(min.includes(`mask-image:${mask}`), 'unprefixed mask stops differ from GEOMETRY');
     // The 48%/36% pair is the actual coupling; assert it is really in there and
@@ -367,6 +380,47 @@ describe('GEOMETRY agrees with css/cards.css', () => {
       column <= washEnd,
       `text column ${GEOMETRY.textColumn} runs past the wash end ${GEOMETRY.washEnd}`
     );
+  });
+
+  /*
+   * The coupling that makes 0.698 a derived number rather than a taste call.
+   *
+   * The crest box is `crestWidth` of the tile's width and, on a card-ratio
+   * tile, the tile's full height. So its own ratio is necessarily
+   *     crestWidth (as a fraction) x tileAspect
+   * and pinning it to that value renders identically to the old `bottom:0`
+   * while refusing to deform on tiles of any other shape. Change the crest
+   * width or the card ratio without re-deriving this and the shipped tile
+   * silently starts stretching its own artwork — which is exactly the bug
+   * this replaced, so it gets a test.
+   */
+  test('the crest aspect is the product of the crest width and the card ratio', () => {
+    const derived = (parseFloat(GEOMETRY.crestWidth) / 100) * parseFloat(GEOMETRY.aspect);
+    assert.ok(
+      Math.abs(derived - parseFloat(GEOMETRY.crestAspect)) < 0.002,
+      `crestAspect ${GEOMETRY.crestAspect} should be ~${derived.toFixed(4)} ` +
+        `(${GEOMETRY.crestWidth} x ${GEOMETRY.aspect})`
+    );
+    assert.ok(
+      min.includes(`--mc-crest-aspect:${squash(GEOMETRY.crestAspect)}`),
+      'stylesheet does not declare --mc-crest-aspect'
+    );
+    assert.ok(
+      min.includes('aspect-ratio:var(--mc-crest-aspect)'),
+      'the crest ratio is declared but never applied'
+    );
+    // The whole point: the crest must not be stretched to the tile.
+    assert.ok(
+      !/\.mc-card__crest\{[^}]*bottom:0/.test(min),
+      'the crest is pinned to the tile bottom again — artwork will stretch'
+    );
+  });
+
+  test('the default crest fade is a no-op, so the shipped tile is unchanged', () => {
+    assert.equal(GEOMETRY.crestFade, '100%');
+    assert.ok(min.includes('--mc-crest-fade:100%'), 'stylesheet default fade drifted');
+    // Both stops land at 100%, i.e. a zero-width transition at the very edge.
+    assert.ok(crestMaskFor('100%').includes('#000 100%,transparent'));
   });
 
   test('the radius, aspect ratio and padding match', () => {

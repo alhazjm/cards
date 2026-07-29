@@ -17,7 +17,14 @@ export {
   MAX_CHROMA,
   tokensFor,
 } from './tokens.js';
-export { GEOMETRY, cardCssVars, cardCssText, cardStyles, toTransparent } from './card.js';
+export {
+  GEOMETRY,
+  cardCssVars,
+  cardCssText,
+  cardStyles,
+  crestMaskFor,
+  toTransparent,
+} from './card.js';
 export {
   CARDS,
   GROUP_ORDER,
@@ -36,4 +43,4 @@ export {
 } from './color.js';
 export { CONTRAST_FLOORS, validateCard, validateCatalog } from './validate.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';

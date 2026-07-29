@@ -31,16 +31,53 @@ import { tokensFor } from './tokens.js';
  * a content-sized box reads as a generic panel; the card ratio is what makes it
  * read as a card without any skeuomorphic decoration.
  */
+/**
+ * The crest mask, as a function of where the bottom fade begins.
+ *
+ * Two gradients, intersected: one fades the motif in from the right, the other
+ * from the top so it never runs under the first line of text. The third stop
+ * pair is the bottom fade — at the default `100%` the two stops coincide at
+ * the very edge, so it is a no-op and the shipped tile is unchanged.
+ *
+ * @param {string} [fade='100%'] Where the motif starts fading out vertically.
+ * @returns {string} A CSS `mask-image` value.
+ */
+export function crestMaskFor(fade = '100%') {
+  return (
+    'linear-gradient(90deg,transparent 0,#000 48%),' +
+    `linear-gradient(180deg,transparent 0,#000 36%,#000 ${fade},transparent)`
+  );
+}
+
 export const GEOMETRY = {
   radius: '16px',
   aspect: '1.586',
   padding: '14px 16px',
   crestWidth: '44%',
+  /*
+   * The crest box's own width/height ratio, and the reason v1.1 exists.
+   *
+   * Every motif is painted ONCE across the crest box using percentage
+   * geometry, so the box's proportion IS the artwork's proportion — stretch
+   * the box and you stretch the drawing. Letting the crest fill the tile is
+   * only correct while the tile is at the card ratio; on a taller tile the
+   * artwork deforms, most visibly for the families built from rings
+   * (`wave`, `ripple`, `spiral`), which turn into ellipses.
+   *
+   * So the box is pinned instead of stretched. On a card-ratio tile this is
+   * exactly the full height and changes nothing:
+   *     0.44 x 1.586 = 0.698
+   * which is the coupling `test/card.test.js` enforces. On a taller tile the
+   * crest stops at its designed height and `crestFade` softens the cut; on a
+   * shorter one it overflows and the card's own `overflow:hidden` crops it —
+   * cropped, never deformed.
+   */
+  crestAspect: '0.698',
+  crestFade: '100%',
   // How far text may run before it would leave the washed column. Kept here
   // and in css/cards.css; test/card.test.js asserts the two agree.
   textColumn: '74%',
-  crestMask:
-    'linear-gradient(90deg,transparent 0,#000 48%),linear-gradient(180deg,transparent 0,#000 36%)',
+  crestMask: crestMaskFor('100%'),
   washStops: '0 50%',
   washEnd: '74%',
   shadow:
@@ -167,11 +204,12 @@ export function cardCssText(card, options) {
  */
 export function cardStyles(card, options = {}) {
   const { band, base, motif } = normalise(card);
-  const { motifStrength = 1.5, scrim = 1 } = options;
+  const { motifStrength = 1.5, scrim = 1, crestFade = GEOMETRY.crestFade } = options;
   const t = tokensFor(band);
   const g = GEOMETRY;
   const fade = toTransparent(base);
   const alpha = Math.min(1, Math.max(0, scrim));
+  const mask = crestMaskFor(crestFade);
 
   return {
     band,
@@ -189,16 +227,19 @@ export function cardStyles(card, options = {}) {
       'position:absolute',
       'top:0',
       'right:0',
-      'bottom:0',
+      // Deliberately not `bottom:0` — see GEOMETRY.crestAspect. The box is
+      // pinned to its designed proportion so the artwork cannot deform.
       `width:${g.crestWidth}`,
+      'height:auto',
+      `aspect-ratio:${g.crestAspect}`,
       'pointer-events:none',
       'background-repeat:repeat',
-      `-webkit-mask-image:${g.crestMask}`,
+      `-webkit-mask-image:${mask}`,
       // WebKit's prefixed property predates `mask-composite` and spells the
       // intersect operator `source-in`. Both lines are required: Safari reads
       // the prefixed pair, everything current reads the unprefixed pair.
       '-webkit-mask-composite:source-in',
-      `mask-image:${g.crestMask}`,
+      `mask-image:${mask}`,
       'mask-composite:intersect',
       `background-image:${motifImage(motif, band, motifStrength)}`,
       `background-size:${motifSize(motif)}`,

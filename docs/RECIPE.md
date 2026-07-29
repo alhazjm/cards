@@ -185,6 +185,7 @@ things are one interlocking set:
 | `washStops: '0 50%'`, `washEnd: '74%'` | `GEOMETRY`, `.mc-card__wash` | Base opaque to 50%, gone by 74% |
 | `crestMask` — `transparent 0 → #000 48%` and `transparent 0 → #000 36%` | `GEOMETRY`, `.mc-card__crest` | Motif fades in across the crest box, and down from the top |
 | `textColumn: '74%'` | `GEOMETRY`, `--mc-text-column` | Caps `.mc-card__name` at the wash's end |
+| `crestAspect: '0.698'`, `crestFade: '100%'` | `GEOMETRY`, `--mc-crest-aspect` / `--mc-crest-fade` | Pins the crest box's own proportion so the artwork cannot stretch |
 
 ```
 0% ──────────────── 50% ─── 56% ────────── 74% ── 77% ────────── 100%
@@ -212,6 +213,23 @@ at the wash's end makes "type never sits on an unwashed mark" a property of the 
 instead. `test/card.test.js` asserts that `GEOMETRY.textColumn` and the stylesheet agree
 and that the column never runs past `washEnd`.
 
+The fifth member is `crestAspect`, and it is the one that survives contact with a tile
+that is not a credit card. Every motif is painted *once* across the crest box using
+percentage geometry, which means the box's proportion **is** the artwork's proportion.
+While the crest was pinned to the tile with `bottom: 0`, that was invisible — on a
+card-ratio tile the box is `44% × 1.586 = 0.698`, and the artwork was drawn for exactly
+that. Put the same tile on a taller, content-height layout and the crest grew with it,
+stretching every family vertically; the ring-based ones (`wave`, `ripple`, `spiral`)
+deformed into ellipses and gave it away.
+
+So the box is pinned to `0.698` rather than stretched to the tile. That is a *derived*
+number, not a taste call, and `test/card.test.js` re-derives it from `crestWidth ×
+aspect` so it cannot drift out of sync with either. A taller tile now gets a crest of
+the designed proportion that stops short — `crestFade` (`--mc-crest-fade`, default
+`100%`, a no-op) says where it should start fading so the cut is soft. A wider tile gets
+one that overflows and is cropped by the card's own `overflow: hidden`. Cropped or
+faded, never deformed.
+
 **Why they are coupled.** Widen the crest to 55% and its left edge moves to 45%, inside
 the wash's opaque column — nothing visibly breaks, but the double guarantee silently
 collapses into a single one that depends on the scrim being 1. Move the wash's end stop
@@ -220,8 +238,8 @@ Soften the 48% mask stop and the motif arrives further left than the geometry as
 Widen `--mc-text-column` past 74% and a long name runs out of the washed column onto
 live motif — the AA floor still holds, because the mark alphas are bounded, but the
 guarantee degrades back into a hope about name lengths.
-**Change any one of the four and you must re-check the other three and re-run the
-contrast suite.** They were chosen together; they are not four independent knobs.
+**Change any one of the five and you must re-check the others and re-run the contrast
+suite.** They were chosen together; they are not five independent knobs.
 (`cardCssVars(card, { scrim })` thins the wash, and below about 0.6 the motif starts
 creeping under the text column — it exists so you can *see* what the wash does, not as
 a setting to ship turned down.)

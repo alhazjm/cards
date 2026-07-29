@@ -222,7 +222,21 @@ You do not need the catalogue at all — `cardCssVars({ band: 'ink', base: 'oklc
 
 `opts` is `{ motifStrength = 1.5, scrim = 1 }`. `cardCssVars()` emits twelve properties: `--mc-base`, `--mc-base-fade`, `--mc-motif`, `--mc-motif-size`, `--mc-scrim` for the surface; `--mc-t-title` and `--mc-t-detail` for the shipped tile; and `--mc-t-strong`, `--mc-t-muted`, `--mc-t-faint`, `--mc-bar-track`, `--mc-bar-fill` **for content you add**. The stylesheet does not use that last group at all. They are emitted unconditionally so that an app putting its own content on a tile has values that are already known-safe on both bands, instead of inventing colours on top of a muted base — which is the one reliable way to lose the guarantee.
 
-Six more custom properties are declared by `css/cards.css` and never emitted by the JS, because they are geometry rather than identity: `--mc-font`, `--mc-radius`, `--mc-aspect`, `--mc-padding`, `--mc-crest-width`, and `--mc-text-column` (default **74%**), which caps `.mc-card__name`'s `max-width`. That last one is set to the wash's end stop deliberately. The wash is flat to 50% and reaches zero at 74%, and the crest mask only starts opening at 56%, so capping the name at 74% is what makes "type never sits on an unwashed mark" a property of the geometry rather than a hope about how long card names happen to be. `GEOMETRY.textColumn` mirrors the value, and `test/card.test.js` asserts that the two agree and that the column never runs past `washEnd`.
+Eight more custom properties are declared by `css/cards.css` and never emitted by the JS, because they are geometry rather than identity: `--mc-font`, `--mc-radius`, `--mc-aspect`, `--mc-padding`, `--mc-crest-width`, `--mc-crest-aspect`, `--mc-crest-fade`, and `--mc-text-column` (default **74%**), which caps `.mc-card__name`'s `max-width`. That last one is set to the wash's end stop deliberately. The wash is flat to 50% and reaches zero at 74%, and the crest mask only starts opening at 56%, so capping the name at 74% is what makes "type never sits on an unwashed mark" a property of the geometry rather than a hope about how long card names happen to be. `GEOMETRY.textColumn` mirrors the value, and `test/card.test.js` asserts that the two agree and that the column never runs past `washEnd`.
+
+### Tiles that are not the card ratio
+
+Every motif is painted **once** across the crest box using percentage geometry, so the box's proportion *is* the artwork's proportion. Stretch the box to fill a taller tile and the drawing stretches with it — most visibly for the ring-based families (`wave`, `ripple`, `spiral`), whose circles become ellipses.
+
+So the crest is pinned rather than stretched. `--mc-crest-aspect` defaults to **0.698**, which is `44% × 1.586` — exactly the full height on a card-ratio tile, so the default changes nothing here. On any other shape the crest keeps its designed proportion: a taller tile gets a shorter crest, a wider one crops it via the card's own `overflow: hidden`. Deforming the artwork is the one thing that cannot happen.
+
+If your tiles size to their content, set the fade and leave the rest alone:
+
+```css
+.my-tile { --mc-aspect: auto; --mc-crest-fade: 72%; }
+```
+
+`--mc-crest-fade` (default `100%`, a no-op) is where the motif begins fading out vertically, so a short crest ends softly instead of cutting. You should not need to restate `mask-image` to get this — if you find yourself copying the mask to change the crest, that is a bug in this library, not in your CSS.
 
 | `src/catalog.js` | Purpose |
 | --- | --- |

@@ -1,6 +1,6 @@
 {
   "name": "@alhazjm/cards",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The Muted Card System — a CSS technique for card tiles: keep the hue and the shape of the motif, throw away the lightness and saturation that fight text. 23 pure-CSS motif families, zero dependencies, no build step.",
   "type": "module",
   "license": "MIT",
